@@ -20,41 +20,55 @@ extension MergeMethod {
     }
 }
 
-/// The buttons that change a pull request, under its header. Each names what it does.
-struct PullRequestActionsBar: View {
+/// Merging, closing, reopening and deleting the branch: a card of its own under the checks, where the
+/// decision is made, with what GitHub says about merging right above the buttons.
+struct MergeCard: View {
     let store: PullRequestStore
     let pullRequest: PullRequest
+    /// Held by the screen, which keeps its own alert back while the merge sheet shows the same error.
+    @Binding var isMerging: Bool
+    /// A section of the side column instead of a card in the conversation.
+    var isPlain = false
 
-    @ViewState private var isMerging = false
     @ViewState private var isConfirmingClose = false
     @ViewState private var isConfirmingDelete = false
-    @ViewState private var isChoosingReviewer = false
 
     var body: some View {
-        // Wraps: four reviewers and the buttons do not fit one line of a narrow window.
-        FlowLayout(spacing: 8, lineSpacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             switch pullRequest.status {
             case .open, .draft:
-                // Prominent only when GitHub would take the merge; in a review queue it mostly would not.
-                if pullRequest.mergeableState == "clean" {
-                    mergeButton.buttonStyle(.borderedProminent)
+                standing
+                if isPlain {
+                    // The one thing this section is for takes the whole width; what else can be done sits under it.
+                    mergeButton(fillsWidth: true)
+                    HStack(spacing: 8) {
+                        closeButton(isCompact: true)
+                        draftButton(isCompact: true)
+                    }
+                    if store.sender.isSending { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
                 } else {
-                    mergeButton
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        mergeButton(fillsWidth: false)
+                        closeButton(isCompact: false)
+                        draftButton(isCompact: false)
+                        if store.sender.isSending { ProgressView().controlSize(.small) }
+                    }
                 }
-                Button("Close pull request") { isConfirmingClose = true }
             case .closed:
-                Button("Reopen pull request") { Task { await store.setOpen(true) } }
+                Label("This pull request was closed without merging.", systemImage: "xmark.circle")
+                    .foregroundStyle(.secondary)
+                Button("Reopen pull request", systemImage: "arrow.uturn.backward.circle") { Task { await store.setOpen(true) } }
             case .merged:
+                Label("This pull request was merged.", systemImage: "arrow.triangle.merge")
+                    .foregroundStyle(.secondary)
                 if let branch = store.deletableBranch {
-                    Button("Delete branch \(branch)...", role: .destructive) { isConfirmingDelete = true }
+                    Button("Delete branch \(branch)...", systemImage: "trash") { isConfirmingDelete = true }
                 }
             }
-            if pullRequest.status == .open || pullRequest.status == .draft {
-                reviewers
-            }
-            if store.sender.isSending { ProgressView().controlSize(.small) }
         }
-        .controlSize(.small)
+        // What is decided about a pull request is decided here, so these are not the pale system buttons.
+        .buttonStyle(ActionButtonStyle())
+        .section(isPlain: isPlain)
         .disabled(store.sender.isSending)
         .task { await store.loadMergeSettings() }
         .sheet(isPresented: $isMerging) {
@@ -70,52 +84,192 @@ struct PullRequestActionsBar: View {
         } message: {
             Text("The branch is removed from GitHub. Its commits stay in the base branch, and GitHub can restore the branch from the pull request page.")
         }
-        .refusalAlert(store.sender, isHeld: isMerging)
     }
 
-    private var mergeButton: some View {
-        Button("Merge...") { isMerging = true }
+    /// Why the button is off, or what it does when it is on.
+    private var mergeHelp: LocalizedStringKey {
+        if pullRequest.status == .draft { return "A draft cannot be merged. Mark it ready for review first." }
+        if pullRequest.mergeable == false { return "The branch has conflicts with the base branch. Resolve them first." }
+        return "Choose how to merge"
+    }
+
+    /// Filled only when GitHub would take the merge; in a review queue it mostly would not.
+    private func mergeButton(fillsWidth: Bool) -> some View {
+        Button("Merge...", systemImage: "arrow.triangle.merge") { isMerging = true }
+            .buttonStyle(ActionButtonStyle(tint: pullRequest.mergeableState == "clean" ? .added : nil, fillsWidth: fillsWidth))
             .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
-            .help(pullRequest.status == .draft ? "A draft cannot be merged. Mark it ready on GitHub first." : "Choose how to merge")
+            .help(mergeHelp)
+    }
+
+    private func closeButton(isCompact: Bool) -> some View {
+        Button("Close pull request", systemImage: "xmark.circle") { isConfirmingClose = true }
+            .buttonStyle(ActionButtonStyle(isCompact: isCompact, fillsWidth: isCompact))
+            .help("Close without merging. It can be reopened later.")
     }
 
     @ViewBuilder
-    private var reviewers: some View {
-        Text("Reviewers:").foregroundStyle(.secondary)
-        // Where everyone stands: who gave a verdict, then who was asked and has not answered.
-        ForEach(store.verdicts) { verdict in
-            chip(verdict.reviewer) {
-                Image(systemName: verdict.approved ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .foregroundStyle(verdict.approved ? Color.added : Color.removed)
+    private func draftButton(isCompact: Bool) -> some View {
+        if pullRequest.nodeId != nil {
+            if pullRequest.status == .draft {
+                Button("Ready for review", systemImage: "eye") { Task { await store.setDraft(false) } }
+                    .buttonStyle(ActionButtonStyle(isCompact: isCompact, fillsWidth: isCompact))
+                    .help("Mark this draft as ready: it can then be merged, and the reviewers are told")
+            } else {
+                Button("Convert to draft", systemImage: "pencil.circle") { Task { await store.setDraft(true) } }
+                    .buttonStyle(ActionButtonStyle(isCompact: isCompact, fillsWidth: isCompact))
+                    .help("Say that this is still being worked on. A draft cannot be merged.")
             }
+        }
+    }
+
+    /// What GitHub says about merging: the verdict in a few words, and the reason under it.
+    private var standing: some View {
+        let standing = MergeStanding(mergeable: pullRequest.mergeable, state: pullRequest.mergeableState)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: standing.systemImage).foregroundStyle(standing.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(standing.title).fontWeight(.medium)
+                Text(standing.detail).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+extension MergeStanding {
+    var title: LocalizedStringKey {
+        switch self {
+        case .checking: "Checking whether this can be merged"
+        case .conflicts: "This branch has conflicts"
+        case .ready: "Ready to merge"
+        case .blocked: "Merging is blocked"
+        case .behind: "The branch is behind"
+        case .unstable: "Checks are not green"
+        case .noConflicts: "No conflicts"
+        }
+    }
+
+    var detail: LocalizedStringKey {
+        switch self {
+        case .checking: "GitHub is still working it out. Reload in a moment."
+        case .conflicts: "Resolve them with the base branch before merging."
+        case .ready: "No conflicts with the base branch."
+        case .blocked: "A required review or check is missing. There are no conflicts."
+        case .behind: "No conflicts, but the base branch has moved on."
+        case .unstable: "No conflicts, but some checks are failing or still running."
+        case .noConflicts: "No conflicts with the base branch."
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .checking: "hourglass"
+        case .conflicts: "exclamationmark.triangle.fill"
+        case .ready: "checkmark.circle.fill"
+        case .blocked: "lock.fill"
+        case .behind: "arrow.down.circle"
+        case .unstable: "exclamationmark.circle.fill"
+        case .noConflicts: "checkmark.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .conflicts, .blocked, .unstable: .caution
+        case .ready: .added
+        case .checking, .behind, .noConflicts: .secondary
+        }
+    }
+}
+
+/// Who reviews a pull request: who gave a verdict, who is still asked, and asking someone else.
+/// Chips in a line under the header, or rows under a heading in the side column.
+struct ReviewersBar: View {
+    let store: PullRequestStore
+    let pullRequest: PullRequest
+    var asRows = false
+
+    @ViewState private var isChoosingReviewer = false
+
+    private var requested: [Owner] { pullRequest.requestedReviewers ?? [] }
+
+    var body: some View {
+        Group {
+            if asRows {
+                rows
+            } else {
+                // Wraps: four reviewers do not fit one line of a narrow window.
+                FlowLayout(spacing: 8, lineSpacing: 6) {
+                    Text("Reviewers:").foregroundStyle(.secondary)
+                    people { person, mark in chip(person) { mark } }
+                    Button("Request review...") { isChoosingReviewer = true }
+                        .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) { picker }
+                }
+                .controlSize(.small)
+            }
+        }
+        .disabled(store.sender.isSending)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Reviewers").sideTitle()
+                Spacer()
+                Button("Request review...", systemImage: "plus") { isChoosingReviewer = true }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Ask someone for a review")
+                    .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) { picker }
+            }
+            if store.verdicts.isEmpty, requested.isEmpty {
+                Text("Nobody is asked yet.").font(.callout).foregroundStyle(.secondary)
+            }
+            // Every name on its own line with where it stands at the same place on the right.
+            people { person, mark in
+                HStack(spacing: 6) {
+                    AvatarView(url: person.avatarUrl, size: 18)
+                    Text(person.login).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    mark
+                }
+                .contentShape(Rectangle())
+            }
+        }
+    }
+
+    private var picker: some View {
+        ReviewerPicker(store: store, requested: Set(requested.map(\.login)), author: pullRequest.user?.login) {
+            isChoosingReviewer = false
+        }
+    }
+
+    /// Where everyone stands: who gave a verdict, then who was asked and has not answered.
+    @ViewBuilder
+    private func people(@ViewBuilder _ item: @escaping (Owner, ReviewerMark) -> some View) -> some View {
+        ForEach(store.verdicts) { verdict in
+            item(verdict.reviewer, ReviewerMark(approved: verdict.approved))
             .help(verdict.approved ? "\(verdict.reviewer.login) approved" : "\(verdict.reviewer.login) requested changes")
             .accessibilityLabel(verdict.approved ? "\(verdict.reviewer.login) approved" : "\(verdict.reviewer.login) requested changes")
         }
-        ForEach(pullRequest.requestedReviewers ?? [], id: \.login) { reviewer in
+        ForEach(requested, id: \.login) { reviewer in
             // Taking a request back tells the person, so it is a menu item that says so, not a small cross.
             Menu {
                 Button("Take back the review request from \(reviewer.login)") {
                     Task { await store.setReviewRequested(false, login: reviewer.login) }
                 }
             } label: {
-                chip(reviewer) { Image(systemName: "clock").foregroundStyle(.secondary) }
+                item(reviewer, ReviewerMark(approved: nil))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .fixedSize()
+            .fixedSize(horizontal: !asRows, vertical: true)
             .help("\(reviewer.login) was asked for a review. Click to take the request back.")
         }
-        Button("Request review...") { isChoosingReviewer = true }
-            .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) {
-                ReviewerPicker(store: store, requested: Set((pullRequest.requestedReviewers ?? []).map(\.login)),
-                               author: pullRequest.user?.login) {
-                    isChoosingReviewer = false
-                }
-            }
     }
 
-    private func chip(_ person: Owner, @ViewBuilder mark: () -> some View) -> some View {
+    private func chip(_ person: Owner, @ViewBuilder mark: () -> ReviewerMark) -> some View {
         HStack(spacing: 4) {
             AvatarView(url: person.avatarUrl, size: 16)
             Text(person.login).lineLimit(1)
@@ -126,6 +280,19 @@ struct PullRequestActionsBar: View {
         .background(.quaternary, in: Capsule())
         // A login is shown whole; the row wraps instead of squeezing it.
         .fixedSize()
+    }
+}
+
+/// Where a reviewer stands: approved, asked for changes, or still asked (nil).
+struct ReviewerMark: View {
+    let approved: Bool?
+
+    var body: some View {
+        switch approved {
+        case true?: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.added)
+        case false?: Image(systemName: "xmark.circle.fill").foregroundStyle(Color.removed)
+        case nil: Image(systemName: "clock").foregroundStyle(.secondary)
+        }
     }
 }
 

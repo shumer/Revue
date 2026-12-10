@@ -62,6 +62,26 @@ struct PullRequestActionsTests {
         #expect(try sent(transport.requests.last)["state"] as? String == "open")
     }
 
+    @Test func draftAndReadyAreGraphQLMutationsOnTheNodeID() async throws {
+        let transport = StubTransport(sequences: ["/graphql": [
+            .init(body: #"{"data": {"change": {"pullRequest": {"isDraft": true}}}}"#),
+            .init(body: #"{"data": {"change": {"pullRequest": {"isDraft": false}}}}"#),
+            .init(body: #"{"data": {"change": null}}"#),
+            .init(body: #"{"errors": [{"message": "Draft pull requests are not supported in this repository."}]}"#)
+        ]])
+        let client = GitHubClient(token: "t", transport: transport)
+        func body() -> String { transport.requests.last?.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? "" }
+
+        #expect(try await client.setDraft(true, pullRequestID: "PR_7"))
+        #expect(body().contains("convertPullRequestToDraft") && body().contains(#""id":"PR_7""#))
+        #expect(try await client.setDraft(false, pullRequestID: "PR_7") == false)
+        #expect(body().contains("markPullRequestReadyForReview"))
+        await #expect(throws: GitHubError.invalidResponse) { try await client.setDraft(true, pullRequestID: "PR_7") }
+        await #expect(throws: GitHubError.graphQL(message: "Draft pull requests are not supported in this repository.")) {
+            try await client.setDraft(true, pullRequestID: "PR_7")
+        }
+    }
+
     @Test func mergesWithMethodAndHeadCommit() async throws {
         let transport = StubTransport(sequences: ["/repos/octo/revue/pulls/7/merge": [
             .init(body: #"{"merged": true, "message": "Pull Request successfully merged", "sha": "fff"}"#),

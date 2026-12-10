@@ -217,6 +217,9 @@ struct PullRequestView: View {
     @ViewState private var review: ReviewStore
     @ViewState private var tab = Tab.conversation
     @ViewState private var isFinishingReview = false
+    @ViewState private var isMerging = false
+    /// Wide enough for the reviewers, the checks and the merge card to stand beside the conversation.
+    @ViewState private var isWide = false
     /// Bumped by a click on the checks in the header, to bring the checks card into view.
     @ViewState private var checksSignal = 0
 
@@ -236,6 +239,10 @@ struct PullRequestView: View {
             case .loaded(let pullRequest):
                 VStack(alignment: .leading, spacing: 0) {
                     header(pullRequest)
+                        // With the side column the header is as wide as the content under it, and both
+                        // stand in the middle, so a very wide window has no dead half.
+                        .frame(maxWidth: isCentered ? Self.contentWidth : .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                     Divider()
                     switch tab {
                     case .conversation: conversation(pullRequest)
@@ -246,6 +253,7 @@ struct PullRequestView: View {
                 }
             }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.wideWidth } action: { isWide = $0 }
         .navigationTitle("#\(String(store.ref.number))")
         .navigationSubtitle(store.ref.repository)
         .toolbar {
@@ -296,8 +304,9 @@ struct PullRequestView: View {
                 Text("\(pullRequest.user?.login ?? "Someone") wants to merge \(pullRequest.head.label ?? pullRequest.head.ref) into \(pullRequest.base.ref)")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                checksChip
-                Spacer()
+                // Beside the conversation the checks have a section of their own.
+                if !isCentered { checksChip }
+                // The size of the change belongs with what is said about it, not at the far edge.
                 if let additions = pullRequest.additions, let deletions = pullRequest.deletions {
                     Text(verbatim: "+\(additions)").foregroundStyle(Color.added)
                     Text(verbatim: "-\(deletions)").foregroundStyle(Color.removed)
@@ -305,19 +314,21 @@ struct PullRequestView: View {
                 if let files = pullRequest.changedFiles {
                     Text("\(files) files").foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
             }
             .font(.callout)
-            // The diff and the commits need the room; what can be done with the pull request is on the conversation.
-            if tab == .conversation {
-                if pullRequest.status == .open || pullRequest.status == .draft {
-                    mergeability(pullRequest)
-                }
-                PullRequestActionsBar(store: store, pullRequest: pullRequest)
+            // The diff and the commits need the room; the reviewers are on the conversation, and in a wide window beside it.
+            if tab == .conversation, !isWide, pullRequest.status == .open || pullRequest.status == .draft {
+                ReviewersBar(store: store, pullRequest: pullRequest)
             }
         }
-        .padding(.horizontal, 16)
+        // In line with the text inside the cards of the conversation.
+        .padding(.horizontal, tab == .conversation ? 28 : 16)
         .padding(.vertical, tab == .conversation ? 16 : 10)
     }
+
+    /// The conversation with its side column, in the middle of a wide window.
+    private var isCentered: Bool { isWide && tab == .conversation }
 
     /// How the checks stand, on every tab. A click shows the card with each of them.
     @ViewBuilder
@@ -336,46 +347,56 @@ struct PullRequestView: View {
         }
     }
 
-    @ViewBuilder
-    private func mergeability(_ pullRequest: PullRequest) -> some View {
-        switch (pullRequest.mergeable, pullRequest.mergeableState) {
-        case (nil, _):
-            Label("GitHub is still checking whether this can be merged.", systemImage: "hourglass")
-                .font(.callout).foregroundStyle(.secondary)
-        case (false, _):
-            Label("This branch has conflicts with the base branch.", systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(Color.caution)
-        case (true, "clean"):
-            Label("No conflicts, ready to merge.", systemImage: "checkmark.circle")
-                .font(.callout).foregroundStyle(Color.added)
-        case (true, "blocked"):
-            Label("No conflicts, but merging is blocked by a required review or check.", systemImage: "lock")
-                .font(.callout).foregroundStyle(.secondary)
-        case (true, "behind"):
-            Label("No conflicts, but the branch is behind the base branch.", systemImage: "arrow.down.circle")
-                .font(.callout).foregroundStyle(.secondary)
-        case (true, "unstable"):
-            Label("No conflicts, but some checks are failing or still running.", systemImage: "exclamationmark.circle")
-                .font(.callout).foregroundStyle(Color.caution)
-        case (true, _):
-            Label("No conflicts with the base branch.", systemImage: "checkmark.circle")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-    }
+    /// The text column with its margins, the side column, and the line between them.
+    private nonisolated static let textWidth: CGFloat = 900
+    private nonisolated static let sideWidth: CGFloat = 300
+    private nonisolated static let contentWidth = textWidth + 32 + 1 + sideWidth
+    private nonisolated static let wideWidth = contentWidth + 24
 
     private func conversation(_ pullRequest: PullRequest) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                conversationItems(pullRequest)
-                    // Text is read in a column, not across the whole of a wide window.
-                    .frame(maxWidth: 900, alignment: .leading)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    conversationItems(pullRequest)
+                        // Text is read in a column, not across the whole of a wide window.
+                        .frame(maxWidth: Self.textWidth, alignment: .leading)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: checksSignal) {
+                    withAnimation { proxy.scrollTo(Self.checksAnchor, anchor: .top) }
+                }
             }
-            .onChange(of: checksSignal) {
-                withAnimation { proxy.scrollTo(Self.checksAnchor, anchor: .top) }
+            if isWide {
+                Divider()
+                // What a wide window leaves empty holds what is otherwise a scroll away: who reviews, how the
+                // checks stand and what can be done. Sections with rules between them, not more cards.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if pullRequest.status == .open || pullRequest.status == .draft {
+                            ReviewersBar(store: store, pullRequest: pullRequest, asRows: true)
+                            Divider()
+                        }
+                        ChecksView(checks: store.checks, repository: store.ref.repository, isPlain: true) { await store.loadChecks() }
+                        MergeCard(store: store, pullRequest: pullRequest, isMerging: $isMerging, isPlain: true)
+                    }
+                    .padding(16)
+                }
+                .frame(width: Self.sideWidth)
             }
         }
+        .frame(maxWidth: isWide ? Self.contentWidth : .infinity)
+        .frame(maxWidth: .infinity)
+        // On the screen, not on the card: a card scrolled out of a lazy stack would not show it.
+        .refusalAlert(store.sender, isHeld: isMerging)
+    }
+
+    /// The checks and the merge card under the conversation, where there is no room beside it.
+    @ViewBuilder
+    private func status(_ pullRequest: PullRequest) -> some View {
+        ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
+            .id(Self.checksAnchor)
+        MergeCard(store: store, pullRequest: pullRequest, isMerging: $isMerging)
     }
 
     private static let checksAnchor = "checks"
@@ -383,7 +404,7 @@ struct PullRequestView: View {
     private func conversationItems(_ pullRequest: PullRequest) -> some View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 CommentCard(author: pullRequest.user, action: "opened this pull request", date: pullRequest.createdAt,
-                            text: pullRequest.body ?? "", tint: nil)
+                            text: PullRequestBody.withoutRepeatedTitle(pullRequest.body ?? "", title: pullRequest.title), tint: nil)
                 switch store.timeline {
                 case .idle, .loading:
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
@@ -406,8 +427,7 @@ struct PullRequestView: View {
                             .padding(.horizontal, 12)
                     }
                 }
-                ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
-                    .id(Self.checksAnchor)
+                if !isWide { status(pullRequest) }
                 // A comment on the pull request as a whole; comments on lines are written in the diff.
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Add a comment").font(.headline)
@@ -599,8 +619,13 @@ extension CheckState {
 struct ChecksView: View {
     let checks: Loadable<[Check]>
     let repository: String
+    /// A section of the side column, with a heading and a rule under it, instead of a card.
+    var isPlain = false
     let retry: () async -> Void
     @ViewState private var isExpanded = false
+
+    /// How far the rows stand in from the edge: a card has an inside, a section does not.
+    private var inset: CGFloat { isPlain ? 0 : 14 }
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -618,6 +643,7 @@ struct ChecksView: View {
         case .loaded(let checks):
             if let summary = CheckSummary(checks) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if isPlain { Text("Checks").sideTitle().padding(.bottom, 8) }
                     header(summary)
                     if isExpanded {
                         ForEach(checks) { check in
@@ -625,8 +651,9 @@ struct ChecksView: View {
                             row(check)
                         }
                     }
+                    if isPlain { Divider().padding(.top, 14) }
                 }
-                .cardStyle(tint: summary.state == .success ? nil : summary.state.tint)
+                .modifier(ChecksFrame(isPlain: isPlain, tint: summary.state == .success ? nil : summary.state.tint))
                 // What needs attention is shown without a click.
                 .onChange(of: summary.state, initial: true) { isExpanded = summary.state != .success }
             }
@@ -647,16 +674,18 @@ struct ChecksView: View {
                     Text(summary.counts).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(isExpanded ? "Hide checks" : "Show checks").font(.callout).foregroundStyle(.secondary)
+                if !isPlain { Text(isExpanded ? "Hide checks" : "Show checks").font(.callout).foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
             }
-            .padding(14)
+            .padding(.horizontal, inset)
+            .padding(.vertical, isPlain ? 2 : 14)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(isExpanded ? "Hide the checks" : "Show the checks")
     }
 
     /// One check. The whole row opens it: inside the app when it is a check run, in the browser when it is
@@ -699,15 +728,27 @@ struct ChecksView: View {
                 Image(systemName: trailing).font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, inset)
         .padding(.vertical, 9)
         .contentShape(Rectangle())
     }
 
     private func box(@ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8, content: content)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .cardStyle()
+            .section(isPlain: isPlain)
+    }
+}
+
+/// The card around the checks, tinted when something needs attention; nothing in the side column.
+private struct ChecksFrame: ViewModifier {
+    let isPlain: Bool
+    let tint: Color?
+
+    func body(content: Content) -> some View {
+        if isPlain {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            content.cardStyle(tint: tint)
+        }
     }
 }

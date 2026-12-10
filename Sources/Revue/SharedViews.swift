@@ -136,6 +136,63 @@ extension View {
     }
 }
 
+/// A button for what is decided about a pull request. It has to say three things a system button on a card
+/// leaves open: that it is a button (a border, and a pointing hand over it), that it reacts (it darkens
+/// under the pointer and when pressed), and that it cannot be used right now (it fades and keeps the arrow).
+struct ActionButtonStyle: ButtonStyle {
+    /// Filled with this colour when set: the one action the screen suggests.
+    var tint: Color?
+    /// Words only and less air, for a secondary action where room is short.
+    var isCompact = false
+    /// As wide as the place it is given, with the label in the middle.
+    var fillsWidth = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, tint: tint, isCompact: isCompact, fillsWidth: fillsWidth)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let tint: Color?
+        let isCompact: Bool
+        let fillsWidth: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @ViewState private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 7)
+            label
+                .lineLimit(1)
+                .fontWeight(.medium)
+                .foregroundStyle(tint == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                .padding(.horizontal, isCompact ? 8 : 14)
+                .padding(.vertical, 7)
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
+                .background(fill, in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(tint == nil ? 0.22 : 0), lineWidth: 1))
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(shape)
+                .onHover { isHovered = $0 }
+                .pointerStyle(isEnabled ? .link : .default)
+        }
+
+        @ViewBuilder
+        private var label: some View {
+            if isCompact {
+                configuration.label.labelStyle(.titleOnly)
+            } else {
+                configuration.label.labelStyle(.titleAndIcon)
+            }
+        }
+
+        private var fill: Color {
+            let isActive = isEnabled && (isHovered || configuration.isPressed)
+            if let tint { return tint.opacity(configuration.isPressed ? 0.75 : isActive ? 0.88 : 1) }
+            return Color.primary.opacity(configuration.isPressed ? 0.18 : isActive ? 0.11 : 0.04)
+        }
+    }
+}
+
 /// Lays views out left to right at their own size and starts a new line when the width runs out.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
@@ -243,6 +300,21 @@ extension Color {
 }
 
 extension View {
+    /// A card in the page, or nothing around it where it is a section of the side column.
+    @ViewBuilder
+    func section(isPlain: Bool) -> some View {
+        if isPlain {
+            frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            padding(12).frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+        }
+    }
+
+    /// The heading of a section of the side column: quieter than its content.
+    func sideTitle() -> some View {
+        font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    }
+
     /// The look of every card: a comment, the checks, a token report. A border, because the fill alone
     /// is nearly the colour of the page in both appearances.
     func cardStyle(tint: Color? = nil) -> some View {

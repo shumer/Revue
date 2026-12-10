@@ -322,4 +322,28 @@ struct PullRequestStoreTests {
         #expect(list.items.count == 1 && list.state.value != nil)
         #expect(list.items.first?.signals == nil)
     }
+
+    @Test func mergeStandingReadsWhatGitHubReports() {
+        #expect(MergeStanding(mergeable: nil, state: "unknown") == .checking)
+        #expect(MergeStanding(mergeable: false, state: "dirty") == .conflicts)
+        #expect(MergeStanding(mergeable: false, state: "clean") == .conflicts)
+        #expect(MergeStanding(mergeable: true, state: "clean") == .ready)
+        #expect(MergeStanding(mergeable: true, state: "blocked") == .blocked)
+        #expect(MergeStanding(mergeable: true, state: "behind") == .behind)
+        #expect(MergeStanding(mergeable: true, state: "unstable") == .unstable)
+        #expect(MergeStanding(mergeable: true, state: "has_hooks") == .noConflicts)
+        #expect(MergeStanding(mergeable: true, state: nil) == .noConflicts)
+    }
+
+    @Test func aDescriptionLosesOnlyAHeadingThatRepeatsTheTitle() {
+        let title = "IR-7 - Add pager"
+        #expect(PullRequestBody.withoutRepeatedTitle("# IR-7 - Add pager\n\n## Summary\nText", title: title) == "## Summary\nText")
+        #expect(PullRequestBody.withoutRepeatedTitle("\n  ## ir-7 - add PAGER ##  \n\n\nText", title: " \(title) ") == "Text")
+        #expect(PullRequestBody.withoutRepeatedTitle("# IR-7 - Add pager", title: title) == "")
+        // Another heading, the title as plain text, and a title further down all stay.
+        #expect(PullRequestBody.withoutRepeatedTitle("# Summary\nText", title: title) == "# Summary\nText")
+        #expect(PullRequestBody.withoutRepeatedTitle("IR-7 - Add pager\nText", title: title) == "IR-7 - Add pager\nText")
+        #expect(PullRequestBody.withoutRepeatedTitle("Intro\n# IR-7 - Add pager", title: title) == "Intro\n# IR-7 - Add pager")
+        #expect(PullRequestBody.withoutRepeatedTitle("", title: title) == "" && PullRequestBody.withoutRepeatedTitle(" \n ", title: title) == " \n ")
+    }
 }

@@ -124,11 +124,11 @@ return.
 Opens from any pull request list and takes the whole right side, with Back to return.
 
 - **Header**: title, status, author, source and target branch, how the checks stand ("1 failed, 1
-  passed"; a click goes to the checks card), added and removed lines, changed files. For an
-  open pull request, whether it can be merged: conflicts, blocked by a required review or check, behind the
-  base branch, failing checks, or still being computed by GitHub. That line and the actions are shown on
-  the Conversation tab only; on Commits and Files changed the header is two lines, so the diff gets the room.
-- **Conversation**: laid out like the pull request page on GitHub. The description first, then comments,
+  passed"; a click goes to the checks card), added and removed lines, changed files, all in one line from the left. For an
+  open pull request the reviewers are under it, on the Conversation tab only; on Commits and Files changed
+  the header is two lines, so the diff gets the room.
+- **Conversation**: laid out like the pull request page on GitHub. The description first (without a
+  first heading that only repeats the title), then comments,
   submitted reviews, pushed commits and events in the order they happened; commits with nothing between
   them are one block, and each opens its commit. Approvals and change requests are marked. A review that
   only carries inline comments is not shown here; it belongs to the diff.
@@ -143,6 +143,13 @@ Opens from any pull request list and takes the whole right side, with Back to re
   a line. It is sent at once with the **Comment** button or Command-Return and appears in the conversation;
   everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
   stays in the field. Editing and deleting a comment are not built.
+- **Wide window**: when the pull request has about 1260 points of width, a side column of 300 points stands
+  to the right of the conversation behind a rule, always in view, and the header and the conversation
+  together sit in the middle of the window. The column has three sections, not cards: **Reviewers** (one
+  row per person with the verdict or a clock at the right edge, and a plus in the heading to ask someone),
+  **Checks**, and merging (the full-width **Merge...** with **Close pull request** and **Convert to draft**
+  under it). The header then has no reviewers row and no checks chip. In a narrower window they are where
+  the items below say.
 - **Checks**, under the conversation: a card for the checks of the latest commit (GitHub Actions jobs,
   checks of other apps and commit statuses). A run that was run again, by "Re-run" or by reopening the
   pull request, is left out: only the newest run of a job counts, as on GitHub. Its head says the verdict, "Some checks failed" or "All checks
@@ -155,6 +162,14 @@ Opens from any pull request list and takes the whole right side, with Back to re
   be merged depends on them. A
   token that may not read checks gets a message in this block and the rest of the page as usual. The first
   100 checks are listed.
+- **Merge card**, under the checks: whether the pull request can be merged, as a verdict in a few words
+  with the reason under it (conflicts, blocked by a required review or check, behind the base branch,
+  failing checks, or still being computed by GitHub),
+  and right under that **Merge...**, **Close pull request** and **Convert to draft** (**Ready for review**
+  on a draft). These buttons have a border and an icon, darken under the pointer, which turns into a hand,
+  and fade when they cannot be used; the tooltip of a faded one says why. Merge is filled green when GitHub
+  reports the pull request as ready. A closed pull request has **Reopen pull
+  request** there, a merged one **Delete branch**. See Actions below.
 - **Commits**: the commits of the pull request (up to the 250 GitHub lists).
 - **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
   diff of the selected one, with line numbers on both sides and syntax highlighting. In the list the name
@@ -204,14 +219,16 @@ Hands the pull request to the Claude app for a review with the whole code at han
 
 ### Actions
 
-Under the header. Every button names what it does, and GitHub's reason is shown when it refuses.
+Merging, closing, reopening and deleting the branch are in the merge card under the checks; the reviewers
+are under the header. Every button names what it does, and GitHub's reason is shown when it refuses.
 
 - **Merge...** (open pull requests): choose among the methods the repository allows (merge commit, squash,
   rebase) and confirm with a button that names the method. The merge is sent for the commit that is on
   screen; if the branch moved since, GitHub refuses and the pull request has to be reloaded. Disabled for
-  drafts and when GitHub reports conflicts. The button is highlighted only when GitHub reports the pull
+  drafts and when GitHub reports conflicts. The button is filled only when GitHub reports the pull
   request as ready to merge. The commit message is GitHub's default.
 - **Close pull request**, with a confirmation, and **Reopen pull request** for a closed one.
+- **Convert to draft** on an open pull request and **Ready for review** on a draft.
 - **Delete branch**, with a confirmation, on a merged pull request whose branch lives in the same repository
   and when the repository does not delete merged branches itself.
 - **Reviewers**: first everyone who approved or requested changes, with a check or a cross (the last
@@ -219,7 +236,7 @@ Under the header. Every button names what it does, and GitHub's reason is shown 
   requested, with a clock. A click on a requested person offers to take the request back. And
   **Request review...**, a list of the first 100 people who can be assigned, with a filter; a login that is
   not in the list can be typed. Requesting notifies the person. Teams are not supported.
-- Marking a draft as ready, editing the title or description, and labels are not built.
+- Editing the title or description, and labels are not built.
 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
 lists, tables, quotes, code blocks, links and images.

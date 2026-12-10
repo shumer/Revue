@@ -71,6 +71,24 @@ extension GitHubClient {
         return try await send(.patch, "repos/\(ref.repository)/pulls/\(ref.number)", body: Payload(state: open ? "open" : "closed"))
     }
 
+    /// Turns a pull request into a draft or marks it ready for review, and returns whether it is a draft now.
+    /// REST has no call for this; GraphQL wants the node id of the pull request.
+    public func setDraft(_ draft: Bool, pullRequestID: String) async throws -> Bool {
+        struct Variables: Encodable { let id: String }
+        struct Result: Decodable {
+            struct Payload: Decodable {
+                struct PullRequest: Decodable { let isDraft: Bool }
+                let pullRequest: PullRequest?
+            }
+            let change: Payload?
+        }
+        let mutation = draft ? "convertPullRequestToDraft" : "markPullRequestReadyForReview"
+        let query = "mutation($id: ID!) { change: \(mutation)(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
+        let result: Result = try await graphQL(query, variables: Variables(id: pullRequestID))
+        guard let state = result.change?.pullRequest?.isDraft else { throw GitHubError.invalidResponse }
+        return state
+    }
+
     /// A repository with its parent, to find where a fork's pull requests go.
     public func repositoryFamily(of repository: String) async throws -> RepositoryFamily {
         try await get("repos/\(repository)").value

@@ -10,9 +10,10 @@ struct PullRequestActionsStoreTests {
     private let repository = Repository(id: 1, name: "revue", fullName: "octo/revue", owner: Owner(login: "octo"),
                                         htmlUrl: URL(string: "https://github.com/octo/revue")!)
 
-    private func pullJSON(state: String = "open", merged: Bool = false, headRepo: String = "octo/revue") -> String {
+    private func pullJSON(state: String = "open", merged: Bool = false, headRepo: String = "octo/revue", draft: Bool = false,
+                          nodeID: String = "\"PR_7\"") -> String {
         """
-        {"number": 7, "title": "Add pager", "state": "\(state)", "draft": false, "user": {"login": "octo"}, "body": null,
+        {"number": 7, "node_id": \(nodeID), "title": "Add pager", "state": "\(state)", "draft": \(draft), "user": {"login": "octo"}, "body": null,
          "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z", "merged_at": \(merged ? "\"2026-12-03T10:00:00Z\"" : "null"),
          "html_url": "https://github.com/octo/revue/pull/7", "labels": [], "requested_reviewers": [],
          "head": {"ref": "pager", "sha": "abc", "repo": {"full_name": "\(headRepo)"}}, "base": {"ref": "main", "sha": "def"}}
@@ -42,6 +43,28 @@ struct PullRequestActionsStoreTests {
         await store.setOpen(true)
         #expect(store.sender.error as? GitHubError == .http(status: 422, message: "Cannot reopen"))
         #expect(store.pullRequest.value?.status == .closed && store.sender.isSending == false)
+    }
+
+    @Test func draftAndReadyAskGitHubAndReadThePullRequestAgain() async {
+        let (store, _) = store([
+            "/repos/octo/revue/pulls/7": [.init(body: pullJSON()), .init(body: pullJSON(draft: true))],
+            "/graphql": [.init(body: #"{"data": {"change": {"pullRequest": {"isDraft": true}}}}"#),
+                         .init(body: #"{"errors": [{"message": "Not allowed"}]}"#)]
+        ])
+        await store.load()
+        await store.setDraft(true)
+        #expect(store.pullRequest.value?.status == .draft && store.sender.error == nil)
+
+        await store.setDraft(false)
+        #expect(store.sender.error as? GitHubError == .graphQL(message: "Not allowed"))
+        #expect(store.pullRequest.value?.status == .draft)
+    }
+
+    @Test func withoutANodeIDNothingIsAskedAboutDrafts() async {
+        let (store, transport) = store(["/repos/octo/revue/pulls/7": [.init(body: pullJSON(nodeID: "null"))]])
+        await store.load()
+        await store.setDraft(true)
+        #expect(!transport.requests.contains { $0.url?.path == "/graphql" } && store.sender.error == nil)
     }
 
     @Test func aCommentIsSentTrimmedShownAndARefusalKeepsTheReason() async {

@@ -46,6 +46,49 @@ public enum TimelineItem: Identifiable, Equatable, Sendable {
     }
 }
 
+/// What GitHub says about merging a pull request, for the lines above the merge button.
+public enum MergeStanding: Equatable, Sendable {
+    /// GitHub has not worked it out yet.
+    case checking
+    case conflicts, ready
+    /// A required review or check is missing.
+    case blocked
+    case behind
+    /// Checks are failing or still running.
+    case unstable
+    /// Mergeable, in a state this app has no words for.
+    case noConflicts
+
+    /// `mergeable` and `mergeable_state` of a pull request as GitHub sends them.
+    public init(mergeable: Bool?, state: String?) {
+        switch (mergeable, state) {
+        case (nil, _): self = .checking
+        case (false, _): self = .conflicts
+        case (true, "clean"): self = .ready
+        case (true, "blocked"): self = .blocked
+        case (true, "behind"): self = .behind
+        case (true, "unstable"): self = .unstable
+        case (true, _): self = .noConflicts
+        }
+    }
+}
+
+public enum PullRequestBody {
+    /// The description without a first line that only repeats the title as a heading. Many descriptions
+    /// start that way, and the title is already printed right above.
+    public static func withoutRepeatedTitle(_ body: String, title: String) -> String {
+        var lines = body.components(separatedBy: "\n")
+        guard let first = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return body }
+        let line = lines[first].trimmingCharacters(in: .whitespaces)
+        guard line.hasPrefix("#") else { return body }
+        let heading = line.trimmingCharacters(in: CharacterSet(charactersIn: "#")).trimmingCharacters(in: .whitespaces)
+        guard heading.caseInsensitiveCompare(title.trimmingCharacters(in: .whitespaces)) == .orderedSame else { return body }
+        lines.removeSubrange(...first)
+        while let next = lines.first, next.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// The checks of the head commit in one line.
 public struct CheckSummary: Equatable, Sendable {
     public let state: CheckState
@@ -351,6 +394,14 @@ public final class PullRequestStore {
     public func setOpen(_ open: Bool) async {
         if let updated = await sender.run({ try await self.client.setOpen(open, pullRequest: self.ref) }) {
             pullRequest = .loaded(updated)
+            await load()
+        }
+    }
+
+    /// Makes the pull request a draft, or ready for review. Nothing happens while GitHub did not say its node id.
+    public func setDraft(_ draft: Bool) async {
+        guard let id = pullRequest.value?.nodeId else { return }
+        if await sender.run({ try await self.client.setDraft(draft, pullRequestID: id) }) != nil {
             await load()
         }
     }
