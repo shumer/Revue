@@ -31,7 +31,8 @@ struct PullRequestActionsBar: View {
     @ViewState private var isChoosingReviewer = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        // Wraps: four reviewers and the buttons do not fit one line of a narrow window.
+        FlowLayout(spacing: 8, lineSpacing: 6) {
             switch pullRequest.status {
             case .open, .draft:
                 Button("Merge...") { isMerging = true }
@@ -49,7 +50,6 @@ struct PullRequestActionsBar: View {
             if pullRequest.status == .open || pullRequest.status == .draft {
                 reviewers
             }
-            Spacer()
             if store.sender.isSending { ProgressView().controlSize(.small) }
         }
         .controlSize(.small)
@@ -68,24 +68,16 @@ struct PullRequestActionsBar: View {
         } message: {
             Text("The branch is removed from GitHub. Its commits stay in the base branch, and GitHub can restore the branch from the pull request page.")
         }
-        .alert("GitHub did not accept the change", isPresented: Binding(
-            get: { store.sender.error != nil && !isMerging },
-            set: { if !$0 { store.sender.error = nil } }
-        )) {
-            Button("OK") { store.sender.error = nil }
-        } message: {
-            Text(store.sender.error.map(ErrorText.describe) ?? "")
-        }
+        .refusalAlert(store.sender, isHeld: isMerging)
     }
 
     @ViewBuilder
     private var reviewers: some View {
-        Divider().frame(height: 16)
         Text("Reviewers:").foregroundStyle(.secondary)
         ForEach(pullRequest.requestedReviewers ?? [], id: \.login) { reviewer in
             HStack(spacing: 4) {
                 AvatarView(url: reviewer.avatarUrl, size: 16)
-                Text(reviewer.login)
+                Text(reviewer.login).lineLimit(1)
                 Button("Take back the review request from \(reviewer.login)", systemImage: "xmark") {
                     Task { await store.setReviewRequested(false, login: reviewer.login) }
                 }
@@ -96,6 +88,8 @@ struct PullRequestActionsBar: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.quaternary, in: Capsule())
+            // A login is shown whole; the row wraps instead of squeezing it.
+            .fixedSize()
         }
         Button("Request review...") { isChoosingReviewer = true }
             .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) {

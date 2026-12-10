@@ -45,6 +45,13 @@ struct RepositoriesTests {
 
         _ = try await client.searchRepositories(in: RepositoryScope(kind: .user, login: "octo"), name: "x", page: 1)
         #expect(transport.requests.last?.url?.query()?.contains("user:octo") == true)
+
+        // Several owners go into one query, and those that would make it too long for GitHub are left out.
+        let owners = [RepositoryScope(kind: .user, login: "octo")] + (0..<40).map { RepositoryScope(kind: .organization, login: "organization-\($0)") }
+        _ = try await client.searchRepositories(in: owners, name: "x", page: 1)
+        let query = URLComponents(url: try #require(transport.requests.last?.url), resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+        #expect(query.hasPrefix("x in:name fork:true user:octo org:organization-0 org:organization-1 ") && query.count <= 256)
+        #expect(!query.contains("organization-39"))
     }
 
     @Test func listsOrganizations() async throws {

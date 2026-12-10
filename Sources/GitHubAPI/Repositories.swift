@@ -173,8 +173,19 @@ extension GitHubClient {
 
     /// Repositories of one owner whose name contains the text. Runs on GitHub, so it works for thousands.
     public func searchRepositories(in scope: RepositoryScope, name: String, page: Int, perPage: Int = 30) async throws -> Page<Repository> {
-        let qualifier = scope.kind == .user ? "user" : "org"
-        return try await search("repositories", query: "\(name) in:name fork:true \(qualifier):\(scope.login)", page: page, perPage: perPage)
+        try await searchRepositories(in: [scope], name: name, page: page, perPage: perPage)
+    }
+
+    /// Repositories of any of the owners whose name contains `name`. GitHub takes a query of at most
+    /// 256 characters, so owners that do not fit are left out, the first ones kept.
+    public func searchRepositories(in scopes: [RepositoryScope], name: String, page: Int, perPage: Int = 30) async throws -> Page<Repository> {
+        var query = "\(name) in:name fork:true"
+        for scope in scopes {
+            let qualifier = " \(scope.kind == .user ? "user" : "org"):\(scope.login)"
+            guard query.count + qualifier.count <= 256 else { break }
+            query += qualifier
+        }
+        return try await search("repositories", query: query, page: page, perPage: perPage)
     }
 
     /// One page of a search endpoint, most recently updated first.

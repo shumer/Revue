@@ -6,6 +6,7 @@ import SwiftUI
 /// Actions job its steps and its log. Read only.
 struct CheckView: View {
     @ViewState private var store: CheckStore
+    @ViewState private var isConfirmingCancel = false
     @Environment(SettingsStore.self) private var settings
     @Environment(\.openURL) private var openURL
 
@@ -39,18 +40,47 @@ struct CheckView: View {
         .navigationTitle(store.run.value?.name ?? "Check")
         .navigationSubtitle(store.ref.repository)
         .toolbar {
+            if store.canRerun {
+                ToolbarItem {
+                    Button("Re-run job", systemImage: "arrow.trianglehead.2.clockwise") { Task { await store.rerun() } }
+                        .labelStyle(.titleAndIcon)
+                        .disabled(store.sender.isSending)
+                        .help("Start this job again on GitHub Actions")
+                }
+            }
+            if store.canCancel {
+                ToolbarItem {
+                    Button("Cancel run...", systemImage: "stop.circle") { isConfirmingCancel = true }
+                        .labelStyle(.titleAndIcon)
+                        .disabled(store.sender.isSending)
+                        .help("Stop the workflow run this job belongs to")
+                }
+            }
             ToolbarItem {
                 Button("Reload", systemImage: "arrow.clockwise") { Task { await store.load() } }
-                    .help("Reload")
+                    .keyboardShortcut("r")
+                    .help("Reload (Command-R)")
             }
             ToolbarItem {
                 Button("Open on GitHub", systemImage: "safari") {
                     if let url = store.run.value?.htmlUrl { openURL(url) }
                 }
-                .help("Open on GitHub")
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .help("Open on GitHub (Shift-Command-O)")
             }
         }
-        .task { await store.load() }
+        .confirmationDialog("Cancel this workflow run?", isPresented: $isConfirmingCancel) {
+            Button("Cancel run", role: .destructive) { Task { await store.cancel() } }
+            Button("Keep running", role: .cancel) {}
+        } message: {
+            Text("Every job of the run stops, not only this one. A cancelled run can be started again later.")
+        }
+        .refusalAlert(store.sender)
+        .task {
+            await store.load()
+            // A running job is looked at again without a click, until this screen is left.
+            await Polling.every(Polling.checksInterval) { await store.refreshIfRunning() }
+        }
     }
 
     private func header(_ run: CheckRunDetail) -> some View {
@@ -68,6 +98,10 @@ struct CheckView: View {
                 }
             }
             .font(.callout)
+            if store.restartedElsewhere {
+                Label("The job was started again. Its new attempt is not listed yet; go back to the pull request to open it.", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         .padding(16)
     }
@@ -140,6 +174,9 @@ struct CheckView: View {
     @ViewBuilder
     private var log: some View {
         switch store.log {
+        case .idle where store.isRunning:
+            ContentUnavailableView("The job is running", systemImage: "clock",
+                                   description: Text("GitHub gives out the log when the job finishes. The steps on the left update by themselves."))
         case .idle, .loading:
             ProgressView("Loading the log").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let error):

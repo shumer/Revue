@@ -39,6 +39,7 @@ struct PullRequestStoreTests {
             "/repos/octo/revue/issues/7/comments": .init(body: comments),
             "/repos/octo/revue/pulls/7/reviews": .init(body: reviews),
             "/repos/octo/revue/pulls/7/commits": .init(body: commits),
+            "/repos/octo/revue/issues/7/events": .init(body: "[]"),
             "/repos/octo/revue/commits/abc/check-runs": .init(body: checkRuns),
             "/repos/octo/revue/commits/abc/status": .init(body: #"{"state": "failure", "statuses": [{"id": 9, "context": "ci/legacy", "state": "error", "description": "Broken", "target_url": "https://ci.example.com/9"}]}"#)
         ])
@@ -69,6 +70,7 @@ struct PullRequestStoreTests {
             "/repos/octo/revue/issues/7/comments": .init(body: "[]"),
             "/repos/octo/revue/pulls/7/reviews": .init(body: "[]"),
             "/repos/octo/revue/pulls/7/commits": .init(body: "[]"),
+            "/repos/octo/revue/issues/7/events": .init(body: "[]"),
             "/repos/octo/revue/commits/abc/check-runs": .init(status: 403, body: #"{"message": "Resource not accessible by personal access token"}"#),
             "/repos/octo/revue/commits/abc/status": .init(body: #"{"state": "pending", "statuses": []}"#)
         ])
@@ -84,6 +86,111 @@ struct PullRequestStoreTests {
         #expect(CheckSummary([check(.success), check(.pending), check(.failure)])?.text == "1 of 3 checks failed")
         #expect(CheckSummary([check(.success), check(.pending), check(.cancelled)])?.text == "1 of 3 checks still running")
         #expect(CheckSummary([check(.success), check(.cancelled)])?.state == .cancelled)
+    }
+
+    private func event(_ id: Int, _ kind: String, at time: String, _ extra: String = "") -> String {
+        #"{"id": \#(id), "event": "\#(kind)", "actor": {"login": "a"}, "created_at": "\#(time)"\#(extra)}"#
+    }
+
+    @Test func eventsAreWordedPlacedByTimeAndUnknownOnesLeftOut() async {
+        let events = "[" + [
+            event(1, "review_requested", at: "2026-12-01T10:00:00Z", #", "requested_reviewer": {"login": "b"}"#),
+            event(2, "review_requested", at: "2026-12-01T10:00:01Z", #", "requested_team": {"name": "core"}"#),
+            event(3, "review_request_removed", at: "2026-12-01T10:00:02Z", #", "requested_reviewer": {"login": "b"}"#),
+            event(4, "labeled", at: "2026-12-01T10:00:03Z", #", "label": {"name": "bug", "color": "ff0000"}"#),
+            event(5, "unlabeled", at: "2026-12-01T10:00:04Z", #", "label": {"name": "bug", "color": "ff0000"}"#),
+            event(6, "renamed", at: "2026-12-01T10:00:05Z", #", "rename": {"from": "Old", "to": "New"}"#),
+            event(7, "head_ref_force_pushed", at: "2026-12-01T10:00:06Z"),
+            event(8, "assigned", at: "2026-12-01T10:00:07Z", #", "assignee": {"login": "c"}"#),
+            event(9, "closed", at: "2026-12-01T10:00:08Z"),
+            event(10, "reopened", at: "2026-12-01T10:00:09Z"),
+            event(11, "subscribed", at: "2026-12-01T10:00:10Z"),
+            // A label event that lost its label has nothing to say.
+            event(12, "labeled", at: "2026-12-01T10:00:11Z"),
+            event(13, "merged", at: "2026-12-01T15:00:00Z"),
+            event(14, "closed", at: "2026-12-01T15:00:01Z"),
+            event(15, "head_ref_deleted", at: "2026-12-01T15:00:30Z")
+        ].joined(separator: ",") + "]"
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/pulls/7": .init(body: pullJSON),
+            "/repos/octo/revue/issues/7/comments": .init(body: #"[{"id": 1, "user": {"login": "a"}, "body": "Hi", "created_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/c/1"}]"#),
+            "/repos/octo/revue/pulls/7/reviews": .init(body: "[]"),
+            "/repos/octo/revue/pulls/7/commits": .init(body: "[\(commit("a1", at: "2026-12-01T09:00:00Z"))]"),
+            "/repos/octo/revue/issues/7/events": .init(body: events)
+        ])
+        let store = PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        await store.loadTimeline()
+
+        let items = store.timeline.value ?? []
+        #expect(items.map(\.id) == ["commits-a1", "event-1", "event-2", "event-3", "event-4", "event-5", "event-6", "event-7", "event-8",
+                                    "event-9", "event-10", "comment-1", "event-13", "event-15"])
+        let texts = items.compactMap { item -> String? in
+            if case .event(let event) = item { event.text } else { nil }
+        }
+        #expect(texts == ["requested a review from b", "requested a review from the team core", "removed the review request for b",
+                          "added the label bug", "removed the label bug", "changed the title from \"Old\" to \"New\"", "force-pushed the branch",
+                          "assigned c", "closed this pull request", "reopened this pull request", "merged this pull request", "deleted the branch"])
+        #expect(!store.timelineIsCut)
+        #expect(Timeline.events([]).isEmpty)
+    }
+
+    @Test func aConversationLongerThanTheLimitSaysSo() async {
+        let next = #"<https://api.github.com/repos/octo/revue/issues/7/events?per_page=100&page=2>; rel="next""#
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/issues/7/comments": .init(body: "[]"),
+            "/repos/octo/revue/pulls/7/reviews": .init(body: "[]"),
+            "/repos/octo/revue/pulls/7/commits": .init(body: "[]"),
+            "/repos/octo/revue/issues/7/events": .init(headers: ["Link": next], body: "[\(event(1, "reopened", at: "2026-12-01T10:00:00Z"))]")
+        ])
+        let store = PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        await store.loadTimeline()
+        #expect(store.timelineIsCut && store.timeline.value?.count == 5)
+    }
+
+    @Test func runningChecksAreFetchedAgainUntilTheyFinishAndThenThePullRequestIs() async {
+        func runs(_ status: String, _ conclusion: String) -> StubTransport.Reply {
+            .init(body: #"{"total_count": 1, "check_runs": [{"id": 1, "name": "build", "status": "\#(status)", "conclusion": \#(conclusion), "html_url": null, "app": null}]}"#)
+        }
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/pulls/7": [.init(body: pullJSON)],
+            "/repos/octo/revue/issues/7/comments": [.init(body: "[]")],
+            "/repos/octo/revue/pulls/7/reviews": [.init(body: "[]")],
+            "/repos/octo/revue/pulls/7/commits": [.init(body: "[]")],
+            "/repos/octo/revue/issues/7/events": [.init(body: "[]")],
+            "/repos/octo/revue/commits/abc/check-runs": [runs("in_progress", "null"), runs("in_progress", "null"), runs("completed", "\"success\"")],
+            "/repos/octo/revue/commits/abc/status": [.init(body: #"{"state": "pending", "statuses": []}"#)]
+        ])
+        func count(_ suffix: String) -> Int { transport.requests.filter { $0.url?.path.hasSuffix(suffix) == true }.count }
+        let store = PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+        #expect(store.hasRunningChecks && count("/check-runs") == 1)
+
+        await store.refreshRunningChecks()
+        #expect(store.hasRunningChecks && count("/check-runs") == 2 && count("/pulls/7") == 1)
+        // The last check finished: the pull request is asked for again, because it may be mergeable now.
+        await store.refreshRunningChecks()
+        #expect(!store.hasRunningChecks && count("/pulls/7") == 2)
+        // Nothing is running, so nothing is asked.
+        let before = transport.requests.count
+        await store.refreshRunningChecks()
+        #expect(transport.requests.count == before)
+    }
+
+    @Test func pollingCallsUntilItIsCancelled() async {
+        @MainActor final class Counter { var calls = 0 }
+        let counter = Counter()
+        let task = Task { @MainActor in
+            await Polling.every(.milliseconds(5)) { counter.calls += 1 }
+        }
+        // Other suites share the main actor, so this waits for the calls instead of for a fixed time.
+        for _ in 0..<400 where counter.calls < 2 { try? await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+        await task.value
+        let calls = counter.calls
+        #expect(calls >= 2)
+        // Cancelled means stopped: nothing is called after that.
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(counter.calls == calls)
     }
 
     @Test func failedPullRequestStopsBeforeTheTimeline() async {

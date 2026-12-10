@@ -59,9 +59,11 @@ struct RepositoryView: View {
                 Button("Open on GitHub", systemImage: "safari") {
                     openURL(browser.webURL(for: tab == .code ? browser.selectedPath : nil))
                 }
-                .help("Open on GitHub")
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .help("Open on GitHub (Shift-Command-O)")
             }
         }
+        .tabShortcuts([Tab.code, .commits, .pullRequests], selection: $tab)
         .task { await browser.loadTree() }
         .task { await browser.loadBranches() }
     }

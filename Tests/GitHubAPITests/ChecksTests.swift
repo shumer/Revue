@@ -69,6 +69,29 @@ struct ChecksTests {
         #expect(!other.isActionsJob && other.state == .pending && other.output == nil)
     }
 
+    @Test func startsAJobAgainCancelsARunAndFindsTheNewAttempt() async throws {
+        let ref = CheckRef(repository: "octo/revue", id: 5, isActionsJob: true)
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/actions/jobs/5/rerun": .init(status: 201, body: "{}"),
+            "/repos/octo/revue/actions/runs/77/cancel": .init(status: 202, body: "{}"),
+            "/repos/octo/revue/actions/runs/77/jobs": .init(body: #"{"total_count": 1, "jobs": [{"id": 6, "name": "build", "run_id": 77, "workflow_name": "CI"}]}"#)
+        ])
+        let client = GitHubClient(token: "t", transport: transport)
+        try await client.rerunJob(ref)
+        try await client.cancelRun(77, in: "octo/revue")
+        #expect(transport.requests.map(\.httpMethod) == ["POST", "POST"] && transport.requests.allSatisfy { $0.httpBody == nil })
+
+        let jobs = try await client.latestJobs(ofRun: 77, in: "octo/revue")
+        #expect(jobs.map(\.id) == [6] && jobs.first?.runId == 77 && jobs.first?.name == "build" && jobs.first?.steps == nil)
+        #expect(transport.requests.last?.url?.query()?.contains("filter=latest") == true)
+
+        // A token without write access to Actions is refused, and that is an error to show.
+        let refused = StubTransport(replies: ["/repos/octo/revue/actions/jobs/5/rerun": .init(status: 403, body: #"{"message": "Resource not accessible by personal access token"}"#)])
+        await #expect(throws: GitHubError.http(status: 403, message: "Resource not accessible by personal access token")) {
+            try await GitHubClient(token: "t", transport: refused).rerunJob(ref)
+        }
+    }
+
     @Test func aCommitWithoutChecksIsEmptyAndARefusalIsAnError() async throws {
         let empty = StubTransport(replies: [
             "/repos/octo/revue/commits/abc/check-runs": .init(body: #"{"total_count": 0, "check_runs": []}"#),

@@ -17,8 +17,8 @@ reviews pull requests and reads code in it every day.
   in `docs/features.md`.
 - **Scale:** an account sees thousands of repositories. Never load a whole list to filter it on the client.
   Lists are paged, and search runs on GitHub.
-- **Out of version 1:** issues, the GitHub notification inbox, starting, rerunning or cancelling CI runs
-  (checks, their steps and logs are shown, read only), editing files, local clones, DevDeck
+- **Out of version 1:** issues, the GitHub notification inbox, starting a workflow that is not a re-run
+  (a job can be started again and its run cancelled from the check screen), editing files, local clones, DevDeck
   integration (only the `revue://` URL scheme is registered for it).
 - **Interface language:** English only (decided 2026-12-10). No localization.
 - **Releases:** `scripts/release.sh` publishes the GitHub release `v<VERSION>`; the Release workflow

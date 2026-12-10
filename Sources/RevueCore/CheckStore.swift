@@ -52,20 +52,32 @@ public enum JobLog {
 @MainActor
 @Observable
 public final class CheckStore {
-    public let ref: CheckRef
+    /// Changes when the job is started again: the new attempt is a new job.
+    public private(set) var ref: CheckRef
     public private(set) var run: Loadable<CheckRunDetail> = .idle
     public private(set) var annotations: Loadable<[CheckAnnotation]> = .idle
     public private(set) var steps: Loadable<[ActionsJob.Step]> = .idle
+    /// Idle while the job is running: GitHub has no log to give until it finishes.
     public private(set) var log: Loadable<JobLog.Text> = .idle
     /// The lines the job marked as errors, taken from the log.
     public private(set) var errors: [String] = []
+    /// True when the job was started again and its new attempt could not be found yet.
+    public private(set) var restartedElsewhere = false
+    public let sender = ChangeSender()
 
     private let client: GitHubClient
+    /// The workflow run of the job, known once the steps are loaded.
+    private var runID: Int?
 
     public init(ref: CheckRef, client: GitHubClient) {
         self.ref = ref
         self.client = client
     }
+
+    public var isRunning: Bool { run.value?.state == .pending }
+    /// Only a finished job can be started again.
+    public var canRerun: Bool { ref.isActionsJob && run.value != nil && !isRunning }
+    public var canCancel: Bool { ref.isActionsJob && isRunning && runID != nil }
 
     public func load() async {
         if run.value == nil { run = .loading }
@@ -81,6 +93,12 @@ public final class CheckStore {
         _ = await (annotationsLoad, stepsLoad, logLoad)
     }
 
+    /// Called every few seconds while the screen is open. Does nothing once the job has finished.
+    public func refreshIfRunning() async {
+        guard isRunning else { return }
+        await load()
+    }
+
     private func loadAnnotations() async {
         if annotations.value == nil { annotations = .loading }
         do {
@@ -94,14 +112,16 @@ public final class CheckStore {
         guard ref.isActionsJob else { return }
         if steps.value == nil { steps = .loading }
         do {
-            steps = .loaded(try await client.actionsJob(ref).steps ?? [])
+            let job = try await client.actionsJob(ref)
+            runID = job.runId
+            steps = .loaded(job.steps ?? [])
         } catch {
             steps = .failed(error)
         }
     }
 
     public func loadLog() async {
-        guard ref.isActionsJob else { return }
+        guard ref.isActionsJob, !isRunning else { return }
         if log.value == nil { log = .loading }
         do {
             let cleaned = JobLog.clean(try await client.actionsJobLog(ref))
@@ -110,5 +130,39 @@ public final class CheckStore {
         } catch {
             log = .failed(error)
         }
+    }
+
+    // MARK: Actions
+
+    /// Starts the job again and moves the screen to its new attempt.
+    public func rerun() async {
+        guard canRerun, let name = run.value?.name else { return }
+        guard await sender.run({ try await self.client.rerunJob(self.ref) }) != nil else { return }
+        // Losing this error is right: the job was started, only finding its new attempt failed, and the screen says so.
+        let jobs = (try? await latestJobs()) ?? []
+        guard let next = jobs.first(where: { $0.name == name && $0.id != ref.id }) else {
+            restartedElsewhere = true
+            return
+        }
+        ref = CheckRef(repository: ref.repository, id: next.id, isActionsJob: true)
+        run = .idle
+        annotations = .idle
+        steps = .idle
+        log = .idle
+        errors = []
+        await load()
+    }
+
+    /// Stops the whole workflow run this job belongs to.
+    public func cancel() async {
+        guard canCancel, let runID else { return }
+        if await sender.run({ try await self.client.cancelRun(runID, in: self.ref.repository) }) != nil {
+            await load()
+        }
+    }
+
+    private func latestJobs() async throws -> [ActionsJob] {
+        guard let runID else { return [] }
+        return try await client.latestJobs(ofRun: runID, in: ref.repository)
     }
 }

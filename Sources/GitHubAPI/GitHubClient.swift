@@ -138,6 +138,30 @@ public struct GitHubClient: Sendable {
         return Page(items: response.value, hasNext: Self.hasNextPage(link), pageCount: Self.lastPage(link) ?? page)
     }
 
+    /// Every page of a list, in order, up to `maxPages` of them. `hasNext` then says that GitHub has more.
+    public func listAll<Item: Decodable & Sendable>(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        maxPages: Int = 5,
+        of type: Item.Type = Item.self
+    ) async throws -> Page<Item> {
+        var items: [Item] = []
+        var page = 1
+        while true {
+            let next: Page<Item> = try await list(path, query: query, page: page)
+            items += next.items
+            guard next.hasNext, page < maxPages else {
+                return Page(items: items, hasNext: next.hasNext, pageCount: next.pageCount)
+            }
+            page += 1
+        }
+    }
+
+    /// Sends a change that takes no body, such as starting a job again.
+    public func post(_ path: String) async throws {
+        _ = try await perform(path, query: [], accept: "application/vnd.github+json", method: .post)
+    }
+
     /// The body as sent, for endpoints that return a file instead of JSON.
     public func getData(_ path: String, query: [URLQueryItem] = [], accept: String) async throws -> Data {
         try await perform(path, query: query, accept: accept).0

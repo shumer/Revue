@@ -4,8 +4,18 @@ import SwiftUI
 
 /// Everything that lives as long as the app, and the two things it does without being asked:
 /// looking for a newer release and looking for new review requests.
+/// What the menu bar asks the window to do. The window watches it.
+@MainActor
+@Observable
+final class AppCommands {
+    var isQuickOpenShown = false
+    /// Bumped by "Back".
+    var backSignal = 0
+}
+
 @MainActor
 final class AppModel {
+    let commands = AppCommands()
     let accounts = AccountStore()
     let settings = SettingsStore()
     let updates = UpdateStore(currentVersion: Updater.currentVersion, installer: Updater.install)
@@ -55,5 +65,6 @@ extension View {
             .environment(model.updates)
             .environment(model.watcher)
             .environment(model.notifier)
+            .environment(model.commands)
     }
 }

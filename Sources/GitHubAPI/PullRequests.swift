@@ -151,6 +151,29 @@ public struct Review: Decodable, Equatable, Sendable {
     public let htmlUrl: URL
 }
 
+/// Something that happened to a pull request and is neither a comment, a review nor a commit:
+/// a label, a review request, a force push. Which of the optional fields is set depends on `event`.
+public struct IssueEvent: Decodable, Equatable, Sendable {
+    public struct Team: Decodable, Equatable, Sendable {
+        public let name: String
+    }
+
+    public struct Rename: Decodable, Equatable, Sendable {
+        public let from: String
+        public let to: String
+    }
+
+    public let id: Int
+    public let event: String
+    public let actor: Owner?
+    public let createdAt: Date
+    public let label: IssueLabel?
+    public let assignee: Owner?
+    public let requestedReviewer: Owner?
+    public let requestedTeam: Team?
+    public let rename: Rename?
+}
+
 extension GitHubClient {
     /// Pull requests of one repository, most recently updated first.
     public func pullRequests(in repository: String, filter: PullRequestFilter, page: Int) async throws -> Page<PullRequestSummary> {
@@ -174,15 +197,22 @@ extension GitHubClient {
     }
 
     /// Comments of the conversation, oldest first. Inline review comments are a separate endpoint.
-    public func issueComments(of ref: PullRequestRef, page: Int) async throws -> Page<IssueComment> {
-        try await list("repos/\(ref.repository)/issues/\(ref.number)/comments", page: page)
+    /// Like the three lists below: all of it, up to 500, and `hasNext` says that there is more.
+    public func issueComments(of ref: PullRequestRef) async throws -> Page<IssueComment> {
+        try await listAll("repos/\(ref.repository)/issues/\(ref.number)/comments")
     }
 
-    public func reviews(of ref: PullRequestRef, page: Int) async throws -> Page<Review> {
-        try await list("repos/\(ref.repository)/pulls/\(ref.number)/reviews", page: page)
+    public func reviews(of ref: PullRequestRef) async throws -> Page<Review> {
+        try await listAll("repos/\(ref.repository)/pulls/\(ref.number)/reviews")
     }
 
-    public func commits(of ref: PullRequestRef, page: Int) async throws -> Page<CommitSummary> {
-        try await list("repos/\(ref.repository)/pulls/\(ref.number)/commits", page: page)
+    /// Labels, review requests, force pushes and the like, oldest first.
+    public func events(of ref: PullRequestRef) async throws -> Page<IssueEvent> {
+        try await listAll("repos/\(ref.repository)/issues/\(ref.number)/events")
+    }
+
+    /// GitHub itself lists at most 250 commits of a pull request.
+    public func commits(of ref: PullRequestRef) async throws -> Page<CommitSummary> {
+        try await listAll("repos/\(ref.repository)/pulls/\(ref.number)/commits")
     }
 }

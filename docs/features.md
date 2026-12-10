@@ -25,6 +25,30 @@ What Revue does today. Updated in the same commit as the feature it describes.
 
 An account can see thousands of repositories, so the full list is never loaded into the sidebar.
 
+## Quick open
+
+Command-K, or "Quick Open..." in the Go menu.
+
+- Before anything is typed it lists the starred and the recent repositories.
+- A few letters filter them at once and, a moment later, add what GitHub finds by name in your account and
+  your organizations (the owner shown in the sidebar first). Several words must all be in "owner/name".
+- "#12" is pull request 12 of the repository on screen, "owner/name#12" is one of any repository, and the
+  address of a pull request page on GitHub is taken as well.
+- Up and Down choose, Return opens, Escape closes. If the search on GitHub fails, the panel says so and
+  keeps what it already had.
+
+## Keyboard
+
+| Keys | Does |
+| --- | --- |
+| Command-K | Quick open |
+| Command-[ | Back |
+| Command-R | Reload the pull request, the queue or the check on screen |
+| Command-1, 2, 3 | The tabs of a repository (Code, Commits, Pull requests) and of a pull request (Conversation, Commits, Files changed) |
+| Shift-Command-O | Open what is on screen on GitHub |
+| Command-F | Find in the file or the log on screen |
+| Command-, | Settings |
+
 A click on the sidebar item that is already selected goes back to its first screen, from however deep a
 pull request or commit was opened. For a repository that is the Code tab with the file list.
 
@@ -84,17 +108,24 @@ Opens from any pull request list and takes the whole right side, with Back to re
   open pull request, whether it can be merged: conflicts, blocked by a required review or check, behind the
   base branch, failing checks, or still being computed by GitHub.
 - **Conversation**: laid out like the pull request page on GitHub. The description first, then comments,
-  submitted reviews and pushed commits in the order they happened; commits with nothing between them are
-  one block, and each opens its commit. Approvals and change requests are marked. A review that only carries inline comments is not shown here; it belongs
-  to the diff. The first 30 comments, 30 reviews and 30 commits are loaded.
+  submitted reviews, pushed commits and events in the order they happened; commits with nothing between
+  them are one block, and each opens its commit. Approvals and change requests are marked. A review that
+  only carries inline comments is not shown here; it belongs to the diff.
+  Events are one line each: a review requested or taken back, a label added or removed, a force push, a
+  new title, an assignment, draft and ready for review, closed, reopened, merged, the branch deleted or
+  restored, the base branch changed, a review dismissed. Other kinds of events are left out.
+  The whole conversation is loaded, up to 500 comments, 500 reviews, 500 events and the 250 commits GitHub
+  lists; a longer one says at its end that the rest is on GitHub.
 - **Checks**, under the conversation: the checks of the latest commit (GitHub Actions jobs, checks of other
   apps and commit statuses) summed up in one line, "All 5 checks passed" or "1 of 5 checks failed". The list
   opens by itself when something failed or is still running. "Details" opens the check inside the app (see
-  Check below); a commit status, which is only a link, opens in the browser. Read
-  only: checks are not started or cancelled from here, and they refresh with Reload, not by themselves. A
+  Check below); a commit status, which is only a link, opens in the browser. While
+  a check is running, the list is fetched again every 15 seconds for as long as the pull request is on
+  screen, and when the last one finishes the pull request itself is fetched again, because whether it can
+  be merged depends on them. A
   token that may not read checks gets a message in this block and the rest of the page as usual. The first
   100 checks are listed.
-- **Commits**: the commits of the pull request (first 30).
+- **Commits**: the commits of the pull request (up to the 250 GitHub lists).
 - **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
   diff of the selected one, with line numbers on both sides and syntax highlighting. A file GitHub sends
   no diff for (binary, only renamed, too large) says so. The first 1000 files are loaded.
@@ -144,7 +175,15 @@ Opened with "Details" from the checks of a pull request.
   only the end is shown. GitHub keeps logs for a limited time; after that the steps are still there and the
   log says that it is gone.
 - **A check of another app**: the title and summary it reported, rendered as Markdown, and its annotations.
-- **Toolbar**: reload, open on GitHub. Nothing is rerun or cancelled from here.
+- **A running job** has no log yet, GitHub gives it out when the job finishes. Its steps are fetched again
+  every 15 seconds while the screen is open, and the log loads when it is done.
+- **Re-run job**, for a finished GitHub Actions job: starts it again on GitHub, with the jobs that depend
+  on it, and moves the screen to the new attempt. If GitHub does not list the new attempt yet, the screen
+  says so and it is opened from the pull request.
+- **Cancel run...**, for a running one: stops the whole workflow run, every job of it, after a
+  confirmation. Both need a token that may write to Actions (classic: `repo`; fine-grained: Actions, read
+  and write); without it GitHub refuses and the app shows its answer.
+- **Toolbar**: reload, open on GitHub.
 
 ## Settings
 
@@ -178,7 +217,5 @@ Revue updates itself from the releases of `shumer/Revue`.
 
 ## Not built yet
 
-Planned for version 1: keyboard shortcuts, quick open.
-
-Not planned for version 1: issues, the GitHub notification inbox, starting, rerunning or cancelling CI runs,
+Not planned for version 1: issues, the GitHub notification inbox, starting a workflow that is not a re-run,
 editing files, local clones, DevDeck integration (only the `revue://` URL scheme is registered).

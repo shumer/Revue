@@ -153,7 +153,8 @@ struct PullRequestQueueView: View {
             .toolbar {
                 ToolbarItem {
                     Button("Reload", systemImage: "arrow.clockwise") { Task { await store.reload() } }
-                        .help("Reload")
+                        .keyboardShortcut("r")
+                        .help("Reload (Command-R)")
                 }
             }
             .task { await store.reload() }
@@ -213,16 +214,23 @@ struct PullRequestView: View {
                         if review.files.value != nil { await review.load() }
                     }
                 }
-                .help("Reload")
+                .keyboardShortcut("r")
+                .help("Reload (Command-R)")
             }
             ToolbarItem {
                 Button("Open on GitHub", systemImage: "safari") {
                     if let url = store.pullRequest.value?.htmlUrl { openURL(url) }
                 }
-                .help("Open on GitHub")
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .help("Open on GitHub (Shift-Command-O)")
             }
         }
-        .task { await store.load() }
+        .tabShortcuts([Tab.conversation, .commits, .files], selection: $tab)
+        .task {
+            await store.load()
+            // Running checks are looked at again without a click, until this screen is left.
+            await Polling.every(Polling.checksInterval) { await store.refreshRunningChecks() }
+        }
     }
 
     private func header(_ pullRequest: PullRequest) -> some View {
@@ -297,7 +305,14 @@ struct PullRequestView: View {
                             CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint)
                         case .commits(let commits):
                             pushedCommits(commits)
+                        case .event(let event):
+                            EventRow(event: event)
                         }
+                    }
+                    if store.timelineIsCut {
+                        Label("This conversation is longer than what is loaded here. Open it on GitHub for the rest.", systemImage: "ellipsis.circle")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .padding(.horizontal, 12)
                     }
                 }
                 ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
@@ -351,6 +366,58 @@ extension TimelineEntry.Kind {
         case .changesRequested: .red
         case .comment, .reviewed, .dismissed: nil
         }
+    }
+}
+
+extension TimelineEvent.Kind {
+    var systemImage: String {
+        switch self {
+        case .reviewRequest: "eye"
+        case .label: "tag"
+        case .forcePush: "arrow.up.circle"
+        case .closed: "xmark.circle"
+        case .reopened: "arrow.counterclockwise.circle"
+        case .merged: "arrow.triangle.merge"
+        case .renamed: "pencil"
+        case .assignment: "person"
+        case .draft: "pencil.circle"
+        case .branch: "arrow.triangle.branch"
+        case .dismissal: "xmark.bin"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .merged: .purple
+        case .closed: .red
+        case .reopened: .green
+        case .forcePush: .orange
+        case .reviewRequest, .label, .renamed, .assignment, .draft, .branch, .dismissal: .secondary
+        }
+    }
+}
+
+/// One line of the conversation that is not a comment: who did what, and when.
+struct EventRow: View {
+    let event: TimelineEvent
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: event.kind.systemImage)
+                .foregroundStyle(event.kind.tint)
+                .frame(width: 18)
+            AvatarView(url: event.actor?.avatarUrl, size: 18)
+            Text(verbatim: "\(event.actor?.login ?? "ghost") \(event.text)")
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .textSelection(.enabled)
+            Spacer()
+            Text(event.date.formatted(.relative(presentation: .named)))
+                .foregroundStyle(.secondary)
+                .help(event.date.formatted(date: .abbreviated, time: .shortened))
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
     }
 }
 
@@ -434,7 +501,7 @@ extension CheckState {
 }
 
 /// The checks of the head commit under the conversation: one line that sums them up, then each check
-/// opening its details. Read only: nothing is started or cancelled from here.
+/// opening its details, where a job can be started again or cancelled. Running checks refresh by themselves.
 struct ChecksView: View {
     let checks: Loadable<[Check]>
     let repository: String

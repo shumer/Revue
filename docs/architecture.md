@@ -43,16 +43,21 @@ Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search
 `repos/{repo}/branches`, `repos/{repo}/git/trees/{ref}`, `repos/{repo}/contents/{path}`,
 `repos/{repo}/commits`, `repos/{repo}/pulls`, `search/issues`, `repos/{repo}/pulls/{number}`,
 `repos/{repo}/issues/{number}/comments`, `repos/{repo}/pulls/{number}/reviews`,
+`repos/{repo}/issues/{number}/events` (these three and the commits of a pull request are read whole with
+`listAll`, page after page up to five pages of 100),
 `repos/{repo}/commits/{sha}/check-runs` and `repos/{repo}/commits/{sha}/status` (both become one list of
 `Check`, so the screen does not know which kind a check is), `repos/{repo}/check-runs/{id}` with
 `/annotations`, `repos/{repo}/actions/jobs/{id}` (the steps; a job and its check run share the id) and
 `repos/{repo}/actions/jobs/{id}/logs` (plain text behind a redirect, which `JobLog` in core strips of
 timestamps and searches for the lines marked as errors),
+`repos/{repo}/actions/runs/{id}/jobs?filter=latest` (to find the new attempt of a job that was started again),
 `repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 
 Writes: `POST repos/{repo}/pulls/{number}/reviews` (verdict, summary and inline comments at once),
 `POST repos/{repo}/pulls/{number}/comments/{id}/replies`, and the GraphQL mutations `resolveReviewThread`
 and `unresolveReviewThread`. Threads are read with the GraphQL `reviewThreads` connection.
+Actions: `POST repos/{repo}/actions/jobs/{id}/rerun` and `POST repos/{repo}/actions/runs/{id}/cancel`, both
+without a body.
 Pull request actions: `POST repos/{repo}/pulls`, `PATCH repos/{repo}/pulls/{number}` (state),
 `PUT repos/{repo}/pulls/{number}/merge` (with the head `sha`), `DELETE repos/{repo}/git/refs/heads/{branch}`,
 `POST` and `DELETE repos/{repo}/pulls/{number}/requested_reviewers`. Reads for them: `repos/{repo}` (allowed
@@ -75,6 +80,8 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | `PullRequestStore` | one pull request, its conversation and commits | `PullRequestView` |
 | `ReviewStore` | changed files with parsed diffs, review threads, pending comments, sending | `PullRequestView` |
 | `CommitStore` | one commit and the parsed diffs of its files | `CommitView` |
+| `CheckStore` | one check: its steps, annotations and log, starting it again and cancelling its run | `CheckView` |
+| `QuickOpenStore` | what quick open lists for the text typed: local matches, then the search on GitHub | `QuickOpenView` |
 | `NewPullRequestStore` | the form for a new pull request | `NewPullRequestSheet` |
 | `RepositoryBrowser` | branch, file tree, open file, commits of one repository | `RepositoryView` |
 
@@ -82,7 +89,17 @@ Loads are guarded against stale answers: after every `await` a store checks that
 file or page it asked for is still the current one, and drops the answer otherwise.
 
 Every paged screen uses `PagedStore` with the `PagedList` and `PagerView` views; a new list is a query type
-and a loader, not a new store. `Timeline.merge` turns comments and reviews into one conversation.
+and a loader, not a new store. `Timeline.merge` turns comments and reviews into one conversation,
+`Timeline.events` words the events worth a line, and `Timeline.items` puts both in order with the commits.
+
+Nothing is pushed by GitHub, so what changes by itself is polled: `Polling.every` repeats a call until the
+task of the screen is cancelled. The pull request and the check screen use it every 15 seconds, and the
+stores ask GitHub only while a check is running (`refreshRunningChecks`, `refreshIfRunning`).
+
+The menu bar reaches the window through `AppCommands` (in the app target): "Quick Open..." and "Back" set
+a value there and `RootView` watches it. Shortcuts that belong to one screen (reload, tabs, open on GitHub)
+are on that screen's own controls. `QuickOpen` parses a pull request reference and filters the known
+repositories; the debounce of the search is the cancellation of the `task(id:)` that calls the store.
 
 `DiffParser` turns a patch into `DiffLine`s with numbers on both sides; `DiffLine.anchor` is the line and
 side GitHub wants for a comment. `ReviewRules.problem` says why a review cannot be sent. A pending review is

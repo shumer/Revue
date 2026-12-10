@@ -24,6 +24,12 @@ struct RevueApp: App {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updates: model.updates)
             }
+            CommandMenu("Go") {
+                Button("Quick Open...") { model.commands.isQuickOpenShown = true }
+                    .keyboardShortcut("k")
+                Button("Back") { model.commands.backSignal += 1 }
+                    .keyboardShortcut("[")
+            }
         }
 
         Settings {

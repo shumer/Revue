@@ -75,8 +75,46 @@ struct PullRequestsTests {
         ])
         let client = GitHubClient(token: "t", transport: transport)
 
-        #expect(try await client.issueComments(of: ref, page: 1).items.first?.body == "Hi")
-        #expect(try await client.reviews(of: ref, page: 1).items.first?.submittedAt == nil)
-        #expect(try await client.commits(of: ref, page: 1).items.isEmpty)
+        #expect(try await client.issueComments(of: ref).items.first?.body == "Hi")
+        #expect(try await client.reviews(of: ref).items.first?.submittedAt == nil)
+        #expect(try await client.commits(of: ref).items.isEmpty)
+    }
+
+    @Test func aLongListIsReadPageByPageUpToTheLimit() async throws {
+        func comment(_ id: Int) -> String {
+            #"[{"id": \#(id), "user": null, "body": "c", "created_at": "2026-12-01T10:00:00Z", "html_url": "https://github.com/c/\#(id)"}]"#
+        }
+        let next = #"<https://api.github.com/repos/octo/revue/issues/7/comments?per_page=100&page=2>; rel="next""#
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/issues/7/comments": [.init(headers: ["Link": next], body: comment(1)), .init(headers: ["Link": next], body: comment(2)), .init(body: comment(3))]
+        ])
+        let all = try await GitHubClient(token: "t", transport: transport).issueComments(of: ref)
+        #expect(all.items.map(\.id) == [1, 2, 3] && !all.hasNext)
+        #expect(transport.requests.compactMap { $0.url?.query() }.map { $0.contains("page=1") || $0.contains("page=2") || $0.contains("page=3") } == [true, true, true])
+        #expect(transport.requests.last?.url?.query()?.contains("per_page=100&page=3") == true)
+
+        // A list that never ends stops at the limit and says that there is more.
+        let endless = StubTransport(replies: ["/repos/octo/revue/issues/7/comments": .init(headers: ["Link": next], body: comment(1))])
+        let cut = try await GitHubClient(token: "t", transport: endless).issueComments(of: ref)
+        #expect(cut.items.count == 5 && cut.hasNext && endless.requests.count == 5)
+
+        // A page that fails fails the whole list: half a conversation is not shown as all of it.
+        let broken = StubTransport(sequences: [
+            "/repos/octo/revue/issues/7/comments": [.init(headers: ["Link": next], body: comment(1)), .init(status: 502, body: #"{"message": "Bad Gateway"}"#)]
+        ])
+        await #expect(throws: GitHubError.self) { try await GitHubClient(token: "t", transport: broken).issueComments(of: ref) }
+    }
+
+    @Test func readsEventsWithOnlyTheFieldsTheirKindCarries() async throws {
+        let transport = StubTransport(replies: ["/repos/octo/revue/issues/7/events": .init(body: """
+            [{"id": 1, "event": "labeled", "actor": {"login": "a"}, "created_at": "2026-12-01T10:00:00Z", "label": {"name": "bug", "color": "d73a4a"}},
+             {"id": 2, "event": "review_requested", "actor": {"login": "a"}, "created_at": "2026-12-01T10:01:00Z", "requested_team": {"name": "core"}, "review_requester": {"login": "a"}},
+             {"id": 3, "event": "renamed", "actor": null, "created_at": "2026-12-01T10:02:00Z", "rename": {"from": "Old", "to": "New"}},
+             {"id": 4, "event": "something_new", "actor": {"login": "a"}, "created_at": "2026-12-01T10:03:00Z", "commit_id": null}]
+            """)])
+        let events = try await GitHubClient(token: "t", transport: transport).events(of: ref).items
+        #expect(events.map(\.event) == ["labeled", "review_requested", "renamed", "something_new"])
+        #expect(events[0].label?.name == "bug" && events[1].requestedTeam?.name == "core" && events[1].requestedReviewer == nil)
+        #expect(events[2].rename == .init(from: "Old", to: "New") && events[2].actor == nil)
     }
 }

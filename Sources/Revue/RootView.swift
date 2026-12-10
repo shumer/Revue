@@ -30,6 +30,7 @@ enum SidebarItem: Hashable {
 struct RootView: View {
     @Environment(AccountStore.self) private var store
     @Environment(ReviewRequestNotifier.self) private var notifier
+    @Environment(AppCommands.self) private var commands
     @ViewState private var repositoryList = RepositoryListStore()
     @ViewState private var selection: SidebarItem?
     @ViewState private var isAddingAccount = false
@@ -60,6 +61,18 @@ struct RootView: View {
         .sheet(isPresented: $isAddingAccount) {
             AddAccountView(isOnboarding: false)
         }
+        .sheet(isPresented: Bindable(commands).isQuickOpenShown) {
+            if let client {
+                QuickOpenView(store: QuickOpenStore(known: knownRepositories, scopes: searchScopes,
+                                                    currentRepository: currentRepository, client: client)) { target in
+                    switch target {
+                    case .repository(let repository): path = [.repository(repository)]
+                    case .pullRequest(let ref): path = [.pullRequest(ref)]
+                    }
+                }
+            }
+        }
+        .onChange(of: commands.backSignal) { if !path.isEmpty { path.removeLast() } }
         .task(id: store.selectedID) {
             selection = nil
             await reload()
@@ -93,6 +106,30 @@ struct RootView: View {
             await repositoryList.load(account: account, client: try store.client(for: account))
         } catch {
             repositoryList.fail(account: account, error: error)
+        }
+    }
+
+    /// What quick open lists before GitHub answers: the starred repositories, then the recent ones.
+    private var knownRepositories: [Repository] {
+        repositoryList.starred + (repositoryList.recent.value ?? [])
+    }
+
+    /// The owners quick open searches, the one shown in the sidebar first.
+    private var searchScopes: [RepositoryScope] {
+        guard let selected = repositoryList.selectedScope else { return repositoryList.scopes }
+        return [selected] + repositoryList.scopes.filter { $0 != selected }
+    }
+
+    /// The repository on screen, which is what "#12" in quick open refers to.
+    private var currentRepository: String? {
+        switch path.last {
+        case .repository(let repository): return repository.fullName
+        case .pullRequest(let ref): return ref.repository
+        case .commit(let ref): return ref.repository
+        case .check(let ref): return ref.repository
+        case nil:
+            if case .repository(let repository) = selection { return repository.fullName }
+            return nil
         }
     }
 

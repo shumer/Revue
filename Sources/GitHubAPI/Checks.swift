@@ -178,9 +178,16 @@ public struct ActionsJob: Decodable, Equatable, Sendable {
     }
 
     public let id: Int
+    public let name: String?
+    /// The workflow run the job belongs to. A run is what gets cancelled.
+    public let runId: Int?
     public let workflowName: String?
     /// A job that has not started yet reports no steps.
     public let steps: [Step]?
+}
+
+struct ActionsJobList: Decodable {
+    let jobs: [ActionsJob]
 }
 
 extension GitHubClient {
@@ -196,6 +203,24 @@ extension GitHubClient {
     /// The Actions job behind a check run. The two share their id.
     public func actionsJob(_ ref: CheckRef) async throws -> ActionsJob {
         try await get("repos/\(ref.repository)/actions/jobs/\(ref.id)").value
+    }
+
+    /// The jobs of the newest attempt of a workflow run, at most 100. A job that was started again
+    /// is a new job with a new id; this is where it is found.
+    public func latestJobs(ofRun runID: Int, in repository: String) async throws -> [ActionsJob] {
+        let query = [URLQueryItem(name: "filter", value: "latest"), URLQueryItem(name: "per_page", value: "100")]
+        let list: ActionsJobList = try await get("repos/\(repository)/actions/runs/\(runID)/jobs", query: query).value
+        return list.jobs
+    }
+
+    /// Starts a finished job again, with the jobs that depend on it. Needs write access to Actions.
+    public func rerunJob(_ ref: CheckRef) async throws {
+        try await post("repos/\(ref.repository)/actions/jobs/\(ref.id)/rerun")
+    }
+
+    /// Stops a workflow run with every job in it. GitHub only accepts the request; the jobs stop a little later.
+    public func cancelRun(_ runID: Int, in repository: String) async throws {
+        try await post("repos/\(repository)/actions/runs/\(runID)/cancel")
     }
 
     /// The whole log of a job as text. GitHub keeps logs for a limited time and answers 404 or 410 after that.

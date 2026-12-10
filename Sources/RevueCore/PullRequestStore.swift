@@ -16,16 +16,32 @@ public struct TimelineEntry: Identifiable, Equatable, Sendable {
     public let htmlUrl: URL
 }
 
+/// One line of a pull request conversation: someone asked for a review, added a label, pushed over the branch.
+public struct TimelineEvent: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case reviewRequest, label, forcePush, closed, reopened, merged, renamed, assignment, draft, branch, dismissal
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let actor: Owner?
+    /// What the actor did, to be read after their name: "added the label bug".
+    public let text: String
+    public let date: Date
+}
+
 /// What the conversation shows after the description, in the order it happened.
 public enum TimelineItem: Identifiable, Equatable, Sendable {
     case entry(TimelineEntry)
     /// Commits pushed one after another, shown as one block.
     case commits([CommitSummary])
+    case event(TimelineEvent)
 
     public var id: String {
         switch self {
         case .entry(let entry): entry.id
         case .commits(let commits): "commits-\(commits.first?.sha ?? "")"
+        case .event(let event): event.id
         }
     }
 }
@@ -60,19 +76,23 @@ public struct CheckSummary: Equatable, Sendable {
 public enum Timeline {
     /// Comments, reviews and commits in the order they happened. Commits with nothing between them
     /// become one block. A commit without a date goes first: it cannot be newer than the pull request.
-    public static func items(entries: [TimelineEntry], commits: [CommitSummary]) -> [TimelineItem] {
+    public static func items(entries: [TimelineEntry], commits: [CommitSummary], events: [TimelineEvent] = []) -> [TimelineItem] {
         enum Dated {
             case entry(TimelineEntry)
             case commit(CommitSummary)
+            case event(TimelineEvent)
         }
         let dated: [(Date, Dated)] = entries.map { ($0.date, .entry($0)) }
             + commits.map { ($0.commit.author?.date ?? .distantPast, .commit($0)) }
+            + events.map { ($0.date, .event($0)) }
         var items: [TimelineItem] = []
         // The sort is stable, so commits made in the same second keep the order GitHub gave them.
         for (_, element) in dated.sorted(by: { $0.0 < $1.0 }) {
             switch element {
             case .entry(let entry):
                 items.append(.entry(entry))
+            case .event(let event):
+                items.append(.event(event))
             case .commit(let commit):
                 if case .commits(let run) = items.last {
                     items[items.count - 1] = .commits(run + [commit])
@@ -82,6 +102,41 @@ public enum Timeline {
             }
         }
         return items
+    }
+
+    /// The events worth a line in the conversation, worded. Kinds this app does not know are left out.
+    public static func events(_ events: [IssueEvent]) -> [TimelineEvent] {
+        let merges = events.filter { $0.event == "merged" }.map(\.createdAt)
+        return events.compactMap { event -> TimelineEvent? in
+            let described: (TimelineEvent.Kind, String)?
+            switch event.event {
+            case "review_requested", "review_request_removed":
+                let whom = event.requestedReviewer?.login ?? event.requestedTeam.map { "the team \($0.name)" }
+                described = whom.map {
+                    (.reviewRequest, event.event == "review_requested" ? "requested a review from \($0)" : "removed the review request for \($0)")
+                }
+            case "labeled", "unlabeled":
+                described = event.label.map { (.label, event.event == "labeled" ? "added the label \($0.name)" : "removed the label \($0.name)") }
+            case "assigned", "unassigned":
+                described = event.assignee.map { (.assignment, event.event == "assigned" ? "assigned \($0.login)" : "unassigned \($0.login)") }
+            case "renamed":
+                described = event.rename.map { (.renamed, "changed the title from \"\($0.from)\" to \"\($0.to)\"") }
+            case "head_ref_force_pushed": described = (.forcePush, "force-pushed the branch")
+            case "closed":
+                // A merge closes the pull request as well; one line about it is enough.
+                described = merges.contains { abs($0.timeIntervalSince(event.createdAt)) < 5 } ? nil : (.closed, "closed this pull request")
+            case "reopened": described = (.reopened, "reopened this pull request")
+            case "merged": described = (.merged, "merged this pull request")
+            case "ready_for_review": described = (.draft, "marked this pull request as ready for review")
+            case "convert_to_draft": described = (.draft, "marked this pull request as a draft")
+            case "head_ref_deleted": described = (.branch, "deleted the branch")
+            case "head_ref_restored": described = (.branch, "restored the branch")
+            case "base_ref_changed": described = (.branch, "changed the base branch")
+            case "review_dismissed": described = (.dismissal, "dismissed a review")
+            default: described = nil
+            }
+            return described.map { TimelineEvent(id: "event-\(event.id)", kind: $0.0, actor: event.actor, text: $0.1, date: event.createdAt) }
+        }
     }
 
     /// Comments and reviews in the order they happened.
@@ -117,6 +172,8 @@ public final class PullRequestStore {
     public let ref: PullRequestRef
     public private(set) var pullRequest: Loadable<PullRequest> = .idle
     public private(set) var timeline: Loadable<[TimelineItem]> = .idle
+    /// True when the conversation is longer than what was loaded, so its newest part is missing.
+    public private(set) var timelineIsCut = false
     public private(set) var commits: Loadable<[CommitSummary]> = .idle
     /// The checks of the head commit: GitHub Actions jobs and commit statuses.
     public private(set) var checks: Loadable<[Check]> = .idle
@@ -150,13 +207,15 @@ public final class PullRequestStore {
     public func loadTimeline() async {
         if timeline.value == nil { timeline = .loading }
         do {
-            async let comments = client.issueComments(of: ref, page: 1)
-            async let reviews = client.reviews(of: ref, page: 1)
-            async let pushed = client.commits(of: ref, page: 1)
-            let entries = Timeline.merge(comments: try await comments.items, reviews: try await reviews.items)
-            let commits = try await pushed.items
-            self.commits = .loaded(commits)
-            timeline = .loaded(Timeline.items(entries: entries, commits: commits))
+            async let comments = client.issueComments(of: ref)
+            async let reviews = client.reviews(of: ref)
+            async let pushed = client.commits(of: ref)
+            async let happened = client.events(of: ref)
+            let (commentPage, reviewPage, commitPage, eventPage) = try await (comments, reviews, pushed, happened)
+            commits = .loaded(commitPage.items)
+            timelineIsCut = commentPage.hasNext || reviewPage.hasNext || commitPage.hasNext || eventPage.hasNext
+            timeline = .loaded(Timeline.items(entries: Timeline.merge(comments: commentPage.items, reviews: reviewPage.items),
+                                              commits: commitPage.items, events: Timeline.events(eventPage.items)))
         } catch {
             timeline = .failed(error)
         }
@@ -174,11 +233,23 @@ public final class PullRequestStore {
         }
     }
 
+    public var hasRunningChecks: Bool {
+        checks.value?.contains { $0.state == .pending } == true
+    }
+
+    /// Called every few seconds while the screen is open. Does nothing unless a check is running;
+    /// when the last one finishes, the pull request is fetched again, because whether it can be merged depends on them.
+    public func refreshRunningChecks() async {
+        guard hasRunningChecks else { return }
+        await loadChecks()
+        if !hasRunningChecks { await load() }
+    }
+
     public func loadCommits() async {
         guard commits.value == nil, !commits.isLoading else { return }
         commits = .loading
         do {
-            commits = .loaded(try await client.commits(of: ref, page: 1).items)
+            commits = .loaded(try await client.commits(of: ref).items)
         } catch {
             commits = .failed(error)
         }
