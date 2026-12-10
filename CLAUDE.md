@@ -19,7 +19,8 @@ reviews pull requests and reads code in it every day.
   Lists are paged, and search runs on GitHub.
 - **Out of version 1:** issues, notifications, CI and Actions, editing files, local clones, DevDeck
   integration (only the `revue://` URL scheme is registered for it).
-- **Not decided yet (2026-12-10):** the interface language (English for now, Russian not confirmed), the app
+- **Interface language:** English only (decided 2026-12-10). No localization.
+- **Not decided yet (2026-12-10):** the app
   icon, the release pipeline (notarized build on GitHub Actions, to be set up after the local copy is
   accepted). Do not build on an assumption about any of these; ask.
 - **Stack:** Swift 6 (strict concurrency), SwiftUI with AppKit where SwiftUI is too slow, Swift Package
@@ -106,6 +107,9 @@ Keychain; it asks a store, the store asks `GitHubClient`.
 - **`@State` does not compile here.** The macOS 27 SDK made `@State` a macro whose plugin ships only with
   Xcode. Use `@ViewState` (`Sources/Revue/ViewState.swift`), an alias to the same property wrapper. The same
   goes for `#Preview` and `@Entry`: do not use them.
+- **A dependency that uses `@State` does not build either**, for the same reason. MarkdownUI failed this way
+  (2026-12-10). The owner plans to install Xcode; until then check any SwiftUI dependency with a real build
+  before proposing it.
 - **A line number gutter is not an `NSRulerView`.** A ruler lives inside the scroll view's content insets, so
   scrolling to zero hides the first columns of text under it. `CodeTextView` uses a sibling view instead.
 - **A resource bundle of a dependency must be copied into the app.** SwiftPM looks for it in

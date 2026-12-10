@@ -32,6 +32,8 @@ struct RootView: View {
     @ViewState private var repositoryList = RepositoryListStore()
     @ViewState private var selection: SidebarItem?
     @ViewState private var isAddingAccount = false
+    /// What is pushed on top of the sidebar selection: a repository, a pull request.
+    @ViewState private var path: [Route] = []
 
     var body: some View {
         Group {
@@ -42,7 +44,10 @@ struct RootView: View {
                     SidebarView(repositoryList: repositoryList, selection: $selection, isAddingAccount: $isAddingAccount, reload: reload)
                         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
                 } detail: {
-                    detail
+                    NavigationStack(path: $path) {
+                        detail
+                            .navigationDestination(for: Route.self, destination: destination)
+                    }
                 }
             }
         }
@@ -53,6 +58,7 @@ struct RootView: View {
             selection = nil
             await reload()
         }
+        .onChange(of: selection) { path = [] }
     }
 
     private func reload() async {
@@ -70,6 +76,18 @@ struct RootView: View {
     }
 
     @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        if let client {
+            switch route {
+            case .repository(let repository):
+                RepositoryView(repository: repository, client: client, repositoryList: repositoryList)
+            case .pullRequest(let ref):
+                PullRequestView(ref: ref, client: client)
+            }
+        }
+    }
+
+    @ViewBuilder
     private var detail: some View {
         switch selection {
         case .repository(let repository):
@@ -82,10 +100,15 @@ struct RootView: View {
                 AllRepositoriesView(scope: scope, client: client, repositoryList: repositoryList)
                     .id(scope)
             }
-        case .reviewQueue, .myPullRequests:
-            if let selection {
-                ContentUnavailableView(selection.title, systemImage: selection.systemImage,
-                                       description: Text("Pull request lists are not built yet."))
+        case .reviewQueue:
+            if let client {
+                PullRequestQueueView(query: .reviewRequested, title: SidebarItem.reviewQueue.title, client: client)
+                    .id(SidebarItem.reviewQueue)
+            }
+        case .myPullRequests:
+            if let client {
+                PullRequestQueueView(query: .authored, title: SidebarItem.myPullRequests.title, client: client)
+                    .id(SidebarItem.myPullRequests)
             }
         case nil:
             if let account = store.selected {

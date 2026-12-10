@@ -14,7 +14,9 @@ What Revue does today. Updated in the same commit as the feature it describes.
 
 ## Sidebar
 
-- **Work**: "Waiting for review" and "My pull requests". Placeholders until pull requests are built.
+- **Work**: "Waiting for review" (open pull requests where your review is requested) and "My pull requests"
+  (open ones you opened), across all repositories, most recently updated first, paged. Both come from GitHub
+  search, so a classic token that is not authorized for an organization silently misses that organization.
 - **Starred**: repositories marked with the star. Kept in the app per account, not on GitHub, so starring
   here does not change your GitHub stars.
 - **Repositories**: an owner picker (you or one of your organizations) and the ten repositories of that
@@ -33,7 +35,7 @@ An account can see thousands of repositories, so the full list is never loaded i
 
 ## Repository
 
-Three tabs: Code, Commits, Pull requests (placeholder).
+Three tabs: Code, Commits, Pull requests.
 
 - **Code**: the file tree of the selected branch and a read-only viewer. The README opens by default.
   - Text files are shown with line numbers and syntax highlighting (highlight.js through Highlightr, light
@@ -43,12 +45,31 @@ Three tabs: Code, Commits, Pull requests (placeholder).
   - Cmd+F searches inside the open file.
   - Very large repositories come back from GitHub truncated; the tree says so.
 - **Commits**: the history of the selected branch, 50 at a time, each with a link to the commit on GitHub.
+- **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
+  paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
+  last update.
 - **Toolbar**: star, branch picker (first 100 branches), open the current file or repository on GitHub.
+
+## Pull request
+
+Opens from any pull request list and takes the whole right side, with Back to return.
+
+- **Header**: title, status, author, source and target branch, added and removed lines, changed files. For an
+  open pull request, whether it can be merged: conflicts, blocked by a required review or check, behind the
+  base branch, failing checks, or still being computed by GitHub.
+- **Conversation**: the description, then comments and submitted reviews in the order they happened. Approvals
+  and change requests are marked. A review that only carries inline comments is not shown here; it belongs
+  to the diff. The first 30 comments and 30 reviews are loaded.
+- **Commits**: the commits of the pull request (first 30), each with a link to GitHub.
+- **Toolbar**: reload, open on GitHub.
+
+Descriptions and comments are shown as plain Markdown source for now. A renderer is waiting for Xcode on the
+build machine (see architecture.md).
 
 ## Not built yet
 
-Planned for version 1: pull request lists, pull request details, unified diff with inline comments,
-review (approve, request changes, comment), creating, closing and merging pull requests.
+Planned for version 1: the diff with inline comments, review (approve, request changes, comment), creating,
+closing and merging pull requests, rendered Markdown.
 
-Not planned for version 1: issues, notifications, CI and Actions, editing files, local clones, rendered
-Markdown, DevDeck integration (only the `revue://` URL scheme is registered).
+Not planned for version 1: issues, notifications, CI and Actions, editing files, local clones, DevDeck
+integration (only the `revue://` URL scheme is registered).

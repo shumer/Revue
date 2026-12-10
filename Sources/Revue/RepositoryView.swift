@@ -10,9 +10,11 @@ struct RepositoryView: View {
     @Environment(\.openURL) private var openURL
 
     private let repositoryList: RepositoryListStore
+    private let client: GitHubClient
 
     init(repository: Repository, client: GitHubClient, repositoryList: RepositoryListStore) {
         self.repositoryList = repositoryList
+        self.client = client
         _browser = ViewState(initialValue: RepositoryBrowser(repository: repository, client: client))
     }
 
@@ -24,8 +26,7 @@ struct RepositoryView: View {
             case .commits:
                 CommitsView(browser: browser)
             case .pullRequests:
-                ContentUnavailableView("Pull requests", systemImage: "arrow.triangle.pull",
-                                       description: Text("Pull request lists are not built yet."))
+                RepositoryPullRequestsView(repository: browser.repository.fullName, client: client)
             }
         }
         .navigationTitle(browser.repository.name)
@@ -196,24 +197,7 @@ struct CommitsView: View {
 
     var body: some View {
         List {
-            ForEach(browser.commits) { commit in
-                HStack(spacing: 10) {
-                    AvatarView(url: commit.author?.avatarUrl, size: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(commit.title)
-                            .lineLimit(1)
-                        Text(subtitle(commit))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Link(String(commit.sha.prefix(7)), destination: commit.htmlUrl)
-                        .font(.callout.monospaced())
-                        .help("Open on GitHub")
-                }
-                .padding(.vertical, 2)
-            }
+            ForEach(browser.commits) { CommitRow(commit: $0) }
             if let error = browser.commitsState.error {
                 ErrorStateView(error: error) { await browser.loadMoreCommits() }
             } else if browser.commitsState.isLoading {
@@ -228,11 +212,5 @@ struct CommitsView: View {
         .task(id: browser.ref) {
             if browser.commits.isEmpty { await browser.loadMoreCommits() }
         }
-    }
-
-    private func subtitle(_ commit: CommitSummary) -> String {
-        let name = commit.author?.login ?? commit.commit.author?.name ?? ""
-        guard let date = commit.commit.author?.date else { return name }
-        return "\(name), \(date.formatted(.relative(presentation: .named)))"
     }
 }

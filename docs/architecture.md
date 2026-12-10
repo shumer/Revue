@@ -30,12 +30,18 @@ A module imports only the ones above it. Views ask stores; stores ask `GitHubCli
   body and does not count against the rate limit. The cache belongs to one client, and `AccountStore` keeps
   one client per account, so nothing leaks between accounts. It is dropped when a token changes.
 
-Endpoints are extensions of the client (`Repositories.swift`). `HTTPTransport` is the seam for tests; the
+Endpoints are extensions of the client (`Repositories.swift`, `PullRequests.swift`). Both search endpoints
+go through one `search` method. `HTTPTransport` is the seam for tests; the
 real one is an ephemeral `URLSession` with no cookies and no disk cache.
 
 Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search/repositories`,
 `repos/{repo}/branches`, `repos/{repo}/git/trees/{ref}`, `repos/{repo}/contents/{path}`,
-`repos/{repo}/commits`.
+`repos/{repo}/commits`, `repos/{repo}/pulls`, `search/issues`, `repos/{repo}/pulls/{number}`,
+`repos/{repo}/issues/{number}/comments`, `repos/{repo}/pulls/{number}/reviews`,
+`repos/{repo}/pulls/{number}/commits`.
+
+Pull request lists come from two endpoints with different shapes (`pulls` and `search/issues`). Both are
+mapped to `PullRequestSummary` inside the client, so stores and views know one row type.
 
 ## State
 
@@ -45,11 +51,22 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | --- | --- | --- |
 | `AccountStore` | accounts, the selected one, clients | the app |
 | `RepositoryListStore` | owners, the ten recent repositories, starred | `RootView` |
-| `RepositorySearchStore` | one page of an owner's repositories or of a name search | `AllRepositoriesView` |
+| `PagedStore<Query, Item>` | one page of any list and its query: repositories of an owner, pull requests | the list screens |
+| `PullRequestStore` | one pull request, its conversation and commits | `PullRequestView` |
 | `RepositoryBrowser` | branch, file tree, open file, commits of one repository | `RepositoryView` |
 
 Loads are guarded against stale answers: after every `await` a store checks that the account, owner, branch,
 file or page it asked for is still the current one, and drops the answer otherwise.
+
+Every paged screen uses `PagedStore` with the `PagedList` and `PagerView` views; a new list is a query type
+and a loader, not a new store. `Timeline.merge` turns comments and reviews into one conversation.
+
+The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
+a pull request); lists only emit `NavigationLink(value:)`.
+
+`MarkdownText` is the one view that shows Markdown. Today it shows the source as text. MarkdownUI was tried
+and does not build with the macOS 27 SDK under Command Line Tools (it uses `@State`, see CLAUDE.md), so the
+renderer waits for Xcode.
 
 `Loadable` is the shared idle, loading, loaded, failed state. `ErrorText` (in the app) is the one place that
 turns an error into text for the user.

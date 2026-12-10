@@ -86,27 +86,27 @@ struct RepositoryStoresTests {
             "/search/repositories": [.init(body: #"{"total_count": 45, "items": [\#(repositoryJSON(3, "gamma"))]}"#),
                                      .init(status: 422, body: #"{"message": "Validation Failed"}"#)]
         ])
-        let store = RepositorySearchStore(scope: RepositoryScope(kind: .organization, login: "acme"), client: client(transport))
-        await store.search("")
+        let acme = RepositoryScope(kind: .organization, login: "acme")
+        let store = PagedStore(scope: acme, client: client(transport))
+        await store.load(RepositoryQuery(scope: acme))
         #expect(store.page == 1 && store.pageCount == 7)
 
         await store.go(toPage: 7)
-        #expect(store.repositories.map(\.name) == ["beta"])
+        #expect(store.items.map(\.name) == ["beta"])
         #expect(store.page == 7 && store.pageCount == 7)
         await store.go(toPage: 8)
         #expect(store.page == 7)
         #expect(transport.requests.last?.url?.query()?.contains("page=7") == true)
 
-        await store.search(" gam ")
-        #expect(store.repositories.map(\.name) == ["gamma"])
+        await store.load(RepositoryQuery(scope: acme, name: " gam "))
+        #expect(store.items.map(\.name) == ["gamma"])
         #expect(store.page == 1 && store.pageCount == 2)
-        await store.search("bad")
-        #expect(store.repositories.isEmpty)
+        await store.load(RepositoryQuery(scope: acme, name: "bad"))
+        #expect(store.items.isEmpty)
         #expect(store.state.error as? GitHubError == .http(status: 422, message: "Validation Failed"))
 
-        await store.search("")
-        await store.select(scope: RepositoryScope(kind: .organization, login: "other"))
-        #expect(store.repositories.isEmpty && store.pageCount == 1)
+        await store.load(RepositoryQuery(scope: RepositoryScope(kind: .organization, login: "other")))
+        #expect(store.items.isEmpty && store.pageCount == 1)
         #expect(transport.requests.last?.url?.path == "/orgs/other/repos")
     }
 

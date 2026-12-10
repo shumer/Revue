@@ -134,14 +134,18 @@ extension GitHubClient {
     /// Repositories of one owner whose name contains the text. Runs on GitHub, so it works for thousands.
     public func searchRepositories(in scope: RepositoryScope, name: String, page: Int, perPage: Int = 30) async throws -> Page<Repository> {
         let qualifier = scope.kind == .user ? "user" : "org"
-        let query = [
-            URLQueryItem(name: "q", value: "\(name) in:name fork:true \(qualifier):\(scope.login)"),
+        return try await search("repositories", query: "\(name) in:name fork:true \(qualifier):\(scope.login)", page: page, perPage: perPage)
+    }
+
+    /// One page of a search endpoint, most recently updated first.
+    func search<Item: Decodable & Sendable>(_ kind: String, query: String, page: Int, perPage: Int = 30) async throws -> Page<Item> {
+        let items = [
+            URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "sort", value: "updated"),
             URLQueryItem(name: "per_page", value: String(perPage)),
             URLQueryItem(name: "page", value: String(page))
         ]
-        struct Result: Decodable, Sendable { let totalCount: Int; let items: [Repository] }
-        let response: GitHubResponse<Result> = try await get("search/repositories", query: query)
+        let response: GitHubResponse<SearchResult<Item>> = try await get("search/\(kind)", query: items)
         // GitHub search never returns more than the first 1000 results.
         let reachable = min(response.value.totalCount, 1000)
         return Page(items: response.value.items, hasNext: Self.hasNextPage(response.headers["Link"]),
@@ -165,4 +169,9 @@ extension GitHubClient {
     public func commits(of repository: Repository, ref: String, page: Int) async throws -> Page<CommitSummary> {
         try await list("repos/\(repository.fullName)/commits", query: [URLQueryItem(name: "sha", value: ref)], page: page, perPage: 50)
     }
+}
+
+struct SearchResult<Item: Decodable & Sendable>: Decodable, Sendable {
+    let totalCount: Int
+    let items: [Item]
 }
