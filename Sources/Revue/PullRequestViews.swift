@@ -348,7 +348,7 @@ struct PullRequestView: View {
     }
 
     /// The text column with its margins, the side column, and the line between them.
-    private nonisolated static let textWidth: CGFloat = 900
+    private nonisolated static let textWidth: CGFloat = 860
     private nonisolated static let sideWidth: CGFloat = 300
     private nonisolated static let contentWidth = textWidth + 32 + 1 + sideWidth
     private nonisolated static let wideWidth = contentWidth + 24

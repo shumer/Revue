@@ -132,7 +132,7 @@ Opens from any pull request list and takes the whole right side, with Back to re
   submitted reviews, pushed commits and events in the order they happened; commits with nothing between
   them are one block, and each opens its commit. Approvals and change requests are marked. A review that
   only carries inline comments is not shown here; it belongs to the diff.
-  The text is laid out in a column up to 900 points wide, however wide the window is.
+  The text is laid out in a column up to 860 points wide, however wide the window is.
   Events are one line each, and several of one kind that one person made within a minute are one line
   ("requested a review from a, b and c"): a review requested or taken back, a label added or removed, a force push, a
   new title, an assignment, draft and ready for review, closed, reopened, merged, the branch deleted or
@@ -143,7 +143,7 @@ Opens from any pull request list and takes the whole right side, with Back to re
   a line. It is sent at once with the **Comment** button or Command-Return and appears in the conversation;
   everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
   stays in the field. Editing and deleting a comment are not built.
-- **Wide window**: when the pull request has about 1260 points of width, a side column of 300 points stands
+- **Wide window**: when the pull request has about 1220 points of width, a side column of 300 points stands
   to the right of the conversation behind a rule, always in view, and the header and the conversation
   together sit in the middle of the window. The column has three sections, not cards: **Reviewers** (one
   row per person with the verdict or a clock at the right edge, and a plus in the heading to ask someone),
