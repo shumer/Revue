@@ -43,6 +43,11 @@ Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search
 `repos/{repo}/branches`, `repos/{repo}/git/trees/{ref}`, `repos/{repo}/contents/{path}`,
 `repos/{repo}/commits`, `repos/{repo}/pulls`, `search/issues`, `repos/{repo}/pulls/{number}`,
 `repos/{repo}/issues/{number}/comments`, `repos/{repo}/pulls/{number}/reviews`,
+`repos/{repo}/commits/{sha}/check-runs` and `repos/{repo}/commits/{sha}/status` (both become one list of
+`Check`, so the screen does not know which kind a check is), `repos/{repo}/check-runs/{id}` with
+`/annotations`, `repos/{repo}/actions/jobs/{id}` (the steps; a job and its check run share the id) and
+`repos/{repo}/actions/jobs/{id}/logs` (plain text behind a redirect, which `JobLog` in core strips of
+timestamps and searches for the lines marked as errors),
 `repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 
 Writes: `POST repos/{repo}/pulls/{number}/reviews` (verdict, summary and inline comments at once),

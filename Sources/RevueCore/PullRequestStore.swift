@@ -16,7 +16,74 @@ public struct TimelineEntry: Identifiable, Equatable, Sendable {
     public let htmlUrl: URL
 }
 
+/// What the conversation shows after the description, in the order it happened.
+public enum TimelineItem: Identifiable, Equatable, Sendable {
+    case entry(TimelineEntry)
+    /// Commits pushed one after another, shown as one block.
+    case commits([CommitSummary])
+
+    public var id: String {
+        switch self {
+        case .entry(let entry): entry.id
+        case .commits(let commits): "commits-\(commits.first?.sha ?? "")"
+        }
+    }
+}
+
+/// The checks of the head commit in one line.
+public struct CheckSummary: Equatable, Sendable {
+    public let state: CheckState
+    public let text: String
+
+    /// Nil when the commit has no checks. A failure outweighs a running check, which outweighs success.
+    public init?(_ checks: [Check]) {
+        guard !checks.isEmpty else { return nil }
+        let failed = checks.filter { $0.state == .failure }.count
+        let running = checks.filter { $0.state == .pending }.count
+        let cancelled = checks.filter { $0.state == .cancelled }.count
+        if failed > 0 {
+            state = .failure
+            text = "\(failed) of \(checks.count) checks failed"
+        } else if running > 0 {
+            state = .pending
+            text = "\(running) of \(checks.count) checks still running"
+        } else if cancelled > 0 {
+            state = .cancelled
+            text = "\(cancelled) of \(checks.count) checks cancelled"
+        } else {
+            state = .success
+            text = checks.count == 1 ? "The check passed" : "All \(checks.count) checks passed"
+        }
+    }
+}
+
 public enum Timeline {
+    /// Comments, reviews and commits in the order they happened. Commits with nothing between them
+    /// become one block. A commit without a date goes first: it cannot be newer than the pull request.
+    public static func items(entries: [TimelineEntry], commits: [CommitSummary]) -> [TimelineItem] {
+        enum Dated {
+            case entry(TimelineEntry)
+            case commit(CommitSummary)
+        }
+        let dated: [(Date, Dated)] = entries.map { ($0.date, .entry($0)) }
+            + commits.map { ($0.commit.author?.date ?? .distantPast, .commit($0)) }
+        var items: [TimelineItem] = []
+        // The sort is stable, so commits made in the same second keep the order GitHub gave them.
+        for (_, element) in dated.sorted(by: { $0.0 < $1.0 }) {
+            switch element {
+            case .entry(let entry):
+                items.append(.entry(entry))
+            case .commit(let commit):
+                if case .commits(let run) = items.last {
+                    items[items.count - 1] = .commits(run + [commit])
+                } else {
+                    items.append(.commits([commit]))
+                }
+            }
+        }
+        return items
+    }
+
     /// Comments and reviews in the order they happened.
     public static func merge(comments: [IssueComment], reviews: [Review]) -> [TimelineEntry] {
         let fromComments = comments.map {
@@ -49,8 +116,10 @@ public enum Timeline {
 public final class PullRequestStore {
     public let ref: PullRequestRef
     public private(set) var pullRequest: Loadable<PullRequest> = .idle
-    public private(set) var timeline: Loadable<[TimelineEntry]> = .idle
+    public private(set) var timeline: Loadable<[TimelineItem]> = .idle
     public private(set) var commits: Loadable<[CommitSummary]> = .idle
+    /// The checks of the head commit: GitHub Actions jobs and commit statuses.
+    public private(set) var checks: Loadable<[Check]> = .idle
     /// Nil until loaded; the merge form then offers every method and GitHub decides.
     public private(set) var mergeSettings: MergeSettings?
     public private(set) var reviewerCandidates: Loadable<[Owner]> = .idle
@@ -73,7 +142,9 @@ public final class PullRequestStore {
             pullRequest = .failed(error)
             return
         }
-        await loadTimeline()
+        async let timelineLoad: Void = loadTimeline()
+        async let checksLoad: Void = loadChecks()
+        _ = await (timelineLoad, checksLoad)
     }
 
     public func loadTimeline() async {
@@ -81,9 +152,25 @@ public final class PullRequestStore {
         do {
             async let comments = client.issueComments(of: ref, page: 1)
             async let reviews = client.reviews(of: ref, page: 1)
-            timeline = .loaded(Timeline.merge(comments: try await comments.items, reviews: try await reviews.items))
+            async let pushed = client.commits(of: ref, page: 1)
+            let entries = Timeline.merge(comments: try await comments.items, reviews: try await reviews.items)
+            let commits = try await pushed.items
+            self.commits = .loaded(commits)
+            timeline = .loaded(Timeline.items(entries: entries, commits: commits))
         } catch {
             timeline = .failed(error)
+        }
+    }
+
+    /// The checks of the commit that is on screen. A token may be allowed to read the pull request
+    /// and not its checks, so this fails on its own and the rest of the page stays.
+    public func loadChecks() async {
+        guard let sha = pullRequest.value?.head.sha else { return }
+        if checks.value == nil { checks = .loading }
+        do {
+            checks = .loaded(try await client.checks(of: ref.repository, sha: sha))
+        } catch {
+            checks = .failed(error)
         }
     }
 

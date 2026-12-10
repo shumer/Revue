@@ -1,0 +1,87 @@
+import Foundation
+import TestSupport
+import Testing
+@testable import GitHubAPI
+
+struct ChecksTests {
+    private func run(_ id: Int, _ status: String, _ conclusion: String?) -> String {
+        let value = conclusion.map { "\"\($0)\"" } ?? "null"
+        return #"{"id": \#(id), "name": "job \#(id)", "status": "\#(status)", "conclusion": \#(value), "html_url": "https://github.com/octo/revue/runs/\#(id)", "app": {"name": "GitHub Actions", "slug": "github-actions"}}"#
+    }
+
+    @Test func checkRunsAndStatusesBecomeOneList() async throws {
+        let runs = [run(1, "completed", "success"), run(2, "completed", "failure"), run(3, "completed", "timed_out"), run(4, "queued", nil),
+                    run(5, "completed", "cancelled"), run(6, "completed", "skipped"), run(7, "completed", "neutral"), run(8, "completed", "something_new")]
+        let statuses = """
+        {"state": "pending", "statuses": [
+          {"id": 20, "context": "ci/old", "state": "success", "description": null, "target_url": null},
+          {"id": 21, "context": "ci/slow", "state": "pending", "description": "Waiting", "target_url": "https://ci.example.com/21"}]}
+        """
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/commits/abc/check-runs": .init(body: #"{"total_count": 8, "check_runs": [\#(runs.joined(separator: ","))]}"#),
+            "/repos/octo/revue/commits/abc/status": .init(body: statuses)
+        ])
+        let checks = try await GitHubClient(token: "t", transport: transport).checks(of: "octo/revue", sha: "abc")
+
+        #expect(checks.map(\.state) == [.success, .failure, .failure, .pending, .cancelled, .skipped, .neutral, .neutral, .success, .pending])
+        #expect(checks.first == Check(id: "run-1", name: "job 1", state: .success, detail: "GitHub Actions",
+                                      url: URL(string: "https://github.com/octo/revue/runs/1"), run: .init(id: 1, isActionsJob: true)))
+        // A commit status has nothing to open inside the app.
+        #expect(checks.last?.run == nil)
+        #expect(checks.last == Check(id: "status-21", name: "ci/slow", state: .pending, detail: "Waiting", url: URL(string: "https://ci.example.com/21")))
+        #expect(Set(checks.map(\.id)).count == checks.count)
+        #expect(transport.requests.allSatisfy { $0.url?.query()?.contains("per_page=100") == true })
+    }
+
+    @Test func readsOneCheckRunItsAnnotationsStepsAndLog() async throws {
+        let ref = CheckRef(repository: "octo/revue", id: 5, isActionsJob: true)
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/check-runs/5": .init(body: """
+                {"id": 5, "name": "build", "status": "completed", "conclusion": "failure", "started_at": "2026-12-10T10:00:00Z",
+                 "completed_at": "2026-12-10T10:01:12Z", "html_url": "https://github.com/octo/revue/runs/5",
+                 "output": {"title": "Build failed", "summary": "One **error**", "text": null}, "app": {"name": "GitHub Actions", "slug": "github-actions"}}
+                """),
+            "/repos/octo/revue/check-runs/5/annotations": .init(body: #"[{"path": "Sources/A.swift", "start_line": 12, "annotation_level": "failure", "title": null, "message": "Cannot find x"}]"#),
+            "/repos/octo/revue/actions/jobs/5": .init(body: """
+                {"id": 5, "workflow_name": "Release", "steps": [
+                  {"number": 1, "name": "Set up job", "status": "completed", "conclusion": "success", "started_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:00:03Z"},
+                  {"number": 2, "name": "Build", "status": "in_progress", "conclusion": null, "started_at": "2026-12-10T10:00:03Z", "completed_at": null}]}
+                """),
+            "/repos/octo/revue/actions/jobs/5/logs": .init(body: "2026-12-10T10:00:00.0000000Z Hello\n")
+        ])
+        let client = GitHubClient(token: "t", transport: transport)
+
+        let run = try await client.checkRun(ref)
+        #expect(run.state == .failure && run.isActionsJob && run.output?.summary == "One **error**" && run.completedAt != nil)
+        let annotations = try await client.annotations(of: ref)
+        #expect(annotations.first?.path == "Sources/A.swift" && annotations.first?.startLine == 12 && annotations.first?.message == "Cannot find x")
+        let job = try await client.actionsJob(ref)
+        #expect(job.steps?.map(\.state) == [.success, .pending] && job.steps?.map(\.id) == [1, 2] && job.workflowName == "Release")
+        #expect(try await client.actionsJobLog(ref) == "2026-12-10T10:00:00.0000000Z Hello\n")
+
+        // A job that has not started reports no steps, and another app is not an Actions job.
+        let waiting = StubTransport(replies: [
+            "/repos/octo/revue/actions/jobs/5": .init(body: #"{"id": 5, "workflow_name": null}"#),
+            "/repos/octo/revue/check-runs/5": .init(body: #"{"id": 5, "name": "lint", "status": "queued", "conclusion": null, "app": {"name": "Other", "slug": "other"}}"#)
+        ])
+        #expect(try await GitHubClient(token: "t", transport: waiting).actionsJob(ref).steps == nil)
+        let other = try await GitHubClient(token: "t", transport: waiting).checkRun(ref)
+        #expect(!other.isActionsJob && other.state == .pending && other.output == nil)
+    }
+
+    @Test func aCommitWithoutChecksIsEmptyAndARefusalIsAnError() async throws {
+        let empty = StubTransport(replies: [
+            "/repos/octo/revue/commits/abc/check-runs": .init(body: #"{"total_count": 0, "check_runs": []}"#),
+            "/repos/octo/revue/commits/abc/status": .init(body: #"{"state": "pending", "statuses": []}"#)
+        ])
+        #expect(try await GitHubClient(token: "t", transport: empty).checks(of: "octo/revue", sha: "abc").isEmpty)
+
+        let refused = StubTransport(replies: [
+            "/repos/octo/revue/commits/abc/check-runs": .init(body: #"{"total_count": 0, "check_runs": []}"#),
+            "/repos/octo/revue/commits/abc/status": .init(status: 403, body: #"{"message": "Forbidden"}"#)
+        ])
+        await #expect(throws: GitHubError.http(status: 403, message: "Forbidden")) {
+            try await GitHubClient(token: "t", transport: refused).checks(of: "octo/revue", sha: "abc")
+        }
+    }
+}

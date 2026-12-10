@@ -111,6 +111,8 @@ struct RootView: View {
                 PullRequestView(ref: ref, client: client)
             case .commit(let ref):
                 CommitView(ref: ref, client: client)
+            case .check(let ref):
+                CheckView(ref: ref, client: client)
             }
         }
     }

@@ -7,6 +7,7 @@ enum Route: Hashable {
     case repository(Repository)
     case pullRequest(PullRequestRef)
     case commit(CommitRef)
+    case check(CheckRef)
 }
 
 /// Previous, "Page N of M", Next. Shared by every paged list.

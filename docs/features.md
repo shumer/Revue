@@ -83,9 +83,17 @@ Opens from any pull request list and takes the whole right side, with Back to re
 - **Header**: title, status, author, source and target branch, added and removed lines, changed files. For an
   open pull request, whether it can be merged: conflicts, blocked by a required review or check, behind the
   base branch, failing checks, or still being computed by GitHub.
-- **Conversation**: the description, then comments and submitted reviews in the order they happened. Approvals
-  and change requests are marked. A review that only carries inline comments is not shown here; it belongs
-  to the diff. The first 30 comments and 30 reviews are loaded.
+- **Conversation**: laid out like the pull request page on GitHub. The description first, then comments,
+  submitted reviews and pushed commits in the order they happened; commits with nothing between them are
+  one block, and each opens its commit. Approvals and change requests are marked. A review that only carries inline comments is not shown here; it belongs
+  to the diff. The first 30 comments, 30 reviews and 30 commits are loaded.
+- **Checks**, under the conversation: the checks of the latest commit (GitHub Actions jobs, checks of other
+  apps and commit statuses) summed up in one line, "All 5 checks passed" or "1 of 5 checks failed". The list
+  opens by itself when something failed or is still running. "Details" opens the check inside the app (see
+  Check below); a commit status, which is only a link, opens in the browser. Read
+  only: checks are not started or cancelled from here, and they refresh with Reload, not by themselves. A
+  token that may not read checks gets a message in this block and the rest of the page as usual. The first
+  100 checks are listed.
 - **Commits**: the commits of the pull request (first 30).
 - **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
   diff of the selected one, with line numbers on both sides and syntax highlighting. A file GitHub sends
@@ -125,6 +133,19 @@ Under the header. Every button names what it does, and GitHub's reason is shown 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
 lists, tables, quotes, code blocks, links and images.
 
+## Check
+
+Opened with "Details" from the checks of a pull request.
+
+- **Header**: the name, how it ended, the app that ran it, how long it took and when it started.
+- **A GitHub Actions job**: on the left the errors the job marked in its log, the annotations (a message
+  with its file and line) and the steps, each with its result and duration; on the right the whole log,
+  without the timestamps, in the code font, with search. Of a log longer than about two million characters
+  only the end is shown. GitHub keeps logs for a limited time; after that the steps are still there and the
+  log says that it is gone.
+- **A check of another app**: the title and summary it reported, rendered as Markdown, and its annotations.
+- **Toolbar**: reload, open on GitHub. Nothing is rerun or cancelled from here.
+
 ## Settings
 
 The settings open from "Settings" at the bottom of the sidebar, from the account menu, or with Revue,
@@ -159,5 +180,5 @@ Revue updates itself from the releases of `shumer/Revue`.
 
 Planned for version 1: keyboard shortcuts, quick open.
 
-Not planned for version 1: issues, the GitHub notification inbox, CI and Actions, editing files, local
-clones, DevDeck integration (only the `revue://` URL scheme is registered).
+Not planned for version 1: issues, the GitHub notification inbox, starting, rerunning or cancelling CI runs,
+editing files, local clones, DevDeck integration (only the `revue://` URL scheme is registered).

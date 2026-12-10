@@ -1,0 +1,206 @@
+import Foundation
+
+/// How one check of a commit ended, or that it has not ended yet.
+public enum CheckState: Equatable, Sendable {
+    case success, failure, pending, cancelled, skipped, neutral
+
+    /// How GitHub reports a check run, a job and a step: a status, and a conclusion once it is completed.
+    public init(status: String, conclusion: String?) {
+        // Queued, in progress, waiting: anything that is not finished has no conclusion yet.
+        guard status == "completed" else {
+            self = .pending
+            return
+        }
+        self = switch conclusion {
+        case "success": .success
+        case "failure", "timed_out", "action_required", "startup_failure": .failure
+        case "cancelled": .cancelled
+        case "skipped": .skipped
+        default: .neutral
+        }
+    }
+}
+
+/// Identifies a check run without needing the pull request it was opened from.
+public struct CheckRef: Hashable, Sendable {
+    public let repository: String
+    public let id: Int
+    /// A GitHub Actions job, which has steps and a log. Other apps only report a summary.
+    public let isActionsJob: Bool
+
+    public init(repository: String, id: Int, isActionsJob: Bool) {
+        self.repository = repository
+        self.id = id
+        self.isActionsJob = isActionsJob
+    }
+}
+
+/// One check of a commit: a GitHub Actions job, a check of another app, or a commit status
+/// reported the older way. The screen does not care which.
+public struct Check: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let state: CheckState
+    /// The app that ran it, or what a commit status says about itself.
+    public let detail: String?
+    /// The page with the log or the report.
+    public let url: URL?
+    /// The check run to open inside the app. Nil for a commit status, which has nothing more to show.
+    public let run: Run?
+
+    public struct Run: Equatable, Sendable {
+        public let id: Int
+        public let isActionsJob: Bool
+
+        public init(id: Int, isActionsJob: Bool) {
+            self.id = id
+            self.isActionsJob = isActionsJob
+        }
+    }
+
+    public init(id: String, name: String, state: CheckState, detail: String? = nil, url: URL? = nil, run: Run? = nil) {
+        self.id = id
+        self.name = name
+        self.state = state
+        self.detail = detail
+        self.url = url
+        self.run = run
+    }
+}
+
+struct CheckRunList: Decodable {
+    struct Run: Decodable {
+        struct App: Decodable {
+            let name: String
+            let slug: String?
+        }
+
+        let id: Int
+        let name: String
+        let status: String
+        let conclusion: String?
+        let htmlUrl: URL?
+        let app: App?
+
+        var check: Check {
+            Check(id: "run-\(id)", name: name, state: CheckState(status: status, conclusion: conclusion), detail: app?.name,
+                  url: htmlUrl, run: Check.Run(id: id, isActionsJob: app?.slug == CheckRunDetail.actionsSlug))
+        }
+
+    }
+
+    let checkRuns: [Run]
+}
+
+struct CombinedStatus: Decodable {
+    struct Status: Decodable {
+        let id: Int
+        let context: String
+        let state: String
+        let description: String?
+        let targetUrl: URL?
+
+        var check: Check {
+            let state: CheckState = switch state {
+            case "success": .success
+            case "failure", "error": .failure
+            default: .pending
+            }
+            return Check(id: "status-\(id)", name: context, state: state, detail: description, url: targetUrl)
+        }
+    }
+
+    let statuses: [Status]
+}
+
+extension GitHubClient {
+    /// Every check of a commit: check runs first, then commit statuses. The first 100 of each.
+    public func checks(of repository: String, sha: String) async throws -> [Check] {
+        let size = [URLQueryItem(name: "per_page", value: "100")]
+        async let runs: CheckRunList = get("repos/\(repository)/commits/\(sha)/check-runs", query: size).value
+        async let statuses: CombinedStatus = get("repos/\(repository)/commits/\(sha)/status", query: size).value
+        return try await runs.checkRuns.map(\.check) + statuses.statuses.map(\.check)
+    }
+}
+
+/// One check run in full: what it is, how it ended and what it reported about itself.
+public struct CheckRunDetail: Decodable, Equatable, Sendable {
+    static let actionsSlug = "github-actions"
+
+    public struct Output: Decodable, Equatable, Sendable {
+        public let title: String?
+        /// Markdown.
+        public let summary: String?
+        public let text: String?
+    }
+
+    public struct App: Decodable, Equatable, Sendable {
+        public let name: String
+        public let slug: String?
+    }
+
+    public let id: Int
+    public let name: String
+    public let status: String
+    public let conclusion: String?
+    public let startedAt: Date?
+    public let completedAt: Date?
+    public let htmlUrl: URL?
+    public let output: Output?
+    public let app: App?
+
+    public var state: CheckState { CheckState(status: status, conclusion: conclusion) }
+    public var isActionsJob: Bool { app?.slug == Self.actionsSlug }
+}
+
+/// A problem a check points at: a compiler error, a failed test, a warning.
+public struct CheckAnnotation: Decodable, Equatable, Sendable {
+    public let path: String
+    public let startLine: Int?
+    /// "failure", "warning" or "notice".
+    public let annotationLevel: String?
+    public let title: String?
+    public let message: String?
+}
+
+/// A GitHub Actions job: its steps in order.
+public struct ActionsJob: Decodable, Equatable, Sendable {
+    public struct Step: Decodable, Equatable, Identifiable, Sendable {
+        public let number: Int
+        public let name: String
+        public let status: String
+        public let conclusion: String?
+        public let startedAt: Date?
+        public let completedAt: Date?
+
+        public var id: Int { number }
+        public var state: CheckState { CheckState(status: status, conclusion: conclusion) }
+    }
+
+    public let id: Int
+    public let workflowName: String?
+    /// A job that has not started yet reports no steps.
+    public let steps: [Step]?
+}
+
+extension GitHubClient {
+    public func checkRun(_ ref: CheckRef) async throws -> CheckRunDetail {
+        try await get("repos/\(ref.repository)/check-runs/\(ref.id)").value
+    }
+
+    /// The first 100 annotations of a check run.
+    public func annotations(of ref: CheckRef) async throws -> [CheckAnnotation] {
+        try await get("repos/\(ref.repository)/check-runs/\(ref.id)/annotations", query: [URLQueryItem(name: "per_page", value: "100")]).value
+    }
+
+    /// The Actions job behind a check run. The two share their id.
+    public func actionsJob(_ ref: CheckRef) async throws -> ActionsJob {
+        try await get("repos/\(ref.repository)/actions/jobs/\(ref.id)").value
+    }
+
+    /// The whole log of a job as text. GitHub keeps logs for a limited time and answers 404 or 410 after that.
+    public func actionsJobLog(_ ref: CheckRef) async throws -> String {
+        let data = try await getData("repos/\(ref.repository)/actions/jobs/\(ref.id)/logs", accept: "application/vnd.github+json")
+        return String(decoding: data, as: UTF8.self)
+    }
+}

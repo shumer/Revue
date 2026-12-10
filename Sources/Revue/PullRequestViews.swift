@@ -290,14 +290,33 @@ struct PullRequestView: View {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                 case .failed(let error):
                     ErrorStateView(error: error) { await store.loadTimeline() }
-                case .loaded(let entries):
-                    ForEach(entries) { entry in
-                        CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint)
+                case .loaded(let items):
+                    ForEach(items) { item in
+                        switch item {
+                        case .entry(let entry):
+                            CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint)
+                        case .commits(let commits):
+                            pushedCommits(commits)
+                        }
                     }
                 }
+                ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
             }
             .padding(16)
         }
+    }
+
+    /// Commits between two entries of the conversation, each opening the commit.
+    private func pushedCommits(_ commits: [CommitSummary]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(commits.count == 1 ? "1 commit" : "\(commits.count) commits", systemImage: "arrow.triangle.branch")
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach(commits) { commit in
+                CommitRow(commit: commit, repository: store.ref.repository)
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder
@@ -378,5 +397,112 @@ struct CommentCard<Accessory: View>: View {
 extension CommentCard where Accessory == EmptyView {
     init(author: Owner?, action: LocalizedStringKey, date: Date?, text: String, tint: Color?) {
         self.init(author: author, action: action, date: date, text: text, tint: tint) { EmptyView() }
+    }
+}
+
+extension CheckState {
+    var systemImage: String {
+        switch self {
+        case .success: "checkmark.circle.fill"
+        case .failure: "xmark.circle.fill"
+        case .pending: "clock"
+        case .cancelled: "slash.circle"
+        case .skipped: "arrow.uturn.right.circle"
+        case .neutral: "circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .success: .green
+        case .failure: .red
+        case .pending: .orange
+        case .cancelled, .skipped, .neutral: .secondary
+        }
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .success: "Passed"
+        case .failure: "Failed"
+        case .pending: "Running"
+        case .cancelled: "Cancelled"
+        case .skipped: "Skipped"
+        case .neutral: "Finished"
+        }
+    }
+}
+
+/// The checks of the head commit under the conversation: one line that sums them up, then each check
+/// opening its details. Read only: nothing is started or cancelled from here.
+struct ChecksView: View {
+    let checks: Loadable<[Check]>
+    let repository: String
+    let retry: () async -> Void
+    @ViewState private var isExpanded = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        switch checks {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+        case .failed(let error):
+            box {
+                Label("The checks could not be loaded. \(ErrorText.describe(error))", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Try again") { Task { await retry() } }
+            }
+        case .loaded(let checks):
+            if let summary = CheckSummary(checks) {
+                box {
+                    DisclosureGroup(isExpanded: $isExpanded) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(checks) { row($0) }
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        Label(summary.text, systemImage: summary.state.systemImage)
+                            .foregroundStyle(summary.state.tint)
+                            .fontWeight(.medium)
+                    }
+                }
+                // What needs attention is shown without a click.
+                .onChange(of: summary.state, initial: true) { isExpanded = summary.state != .success }
+            }
+        }
+    }
+
+    private func row(_ check: Check) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: check.state.systemImage)
+                .foregroundStyle(check.state.tint)
+                .accessibilityLabel(check.state.title)
+            Text(check.name).lineLimit(1)
+            if let detail = check.detail, !detail.isEmpty {
+                Text(detail).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if let run = check.run {
+                // A check run opens inside the app: its steps, its errors and its log.
+                NavigationLink("Details", value: Route.check(CheckRef(repository: repository, id: run.id, isActionsJob: run.isActionsJob)))
+                    .buttonStyle(.link)
+                    .help("Show the steps and the log")
+            } else if let url = check.url {
+                // A commit status is only a link to the service that reported it.
+                Button("Open") { openURL(url) }
+                    .buttonStyle(.link)
+                    .help("Open the page of this status in the browser")
+            }
+        }
+        .font(.callout)
+    }
+
+    private func box(@ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
     }
 }
