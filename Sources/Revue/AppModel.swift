@@ -39,9 +39,10 @@ final class AppModel {
         }
         Task {
             while true {
-                if settings.settings.notifiesReviewRequests {
-                    await notifier.post(await watcher.check(accounts: accounts.accounts, client: accounts.client(for:)))
-                }
+                // The queue is read either way, because the sidebar shows how long it is; the setting decides
+                // about the banners only. What was read counts as seen, so turning banners on later announces nothing old.
+                let news = await watcher.check(accounts: accounts.accounts, client: accounts.client(for:))
+                if settings.settings.notifiesReviewRequests { await notifier.post(news) }
                 try? await Task.sleep(for: ReviewRequests.interval)
             }
         }

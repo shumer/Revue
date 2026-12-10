@@ -130,9 +130,9 @@ struct RepositoryStoresTests {
         #expect(browser.file.value == nil)
     }
 
-    @Test func browserReportsTreeFailureAndPagesCommits() async {
+    @Test func browserReportsTreeFailureAndTheCommitsOfABranchAreAPagedList() async {
         let commit = #"[{"sha": "abc", "html_url": "https://github.com/octo/revue/commit/abc", "commit": {"message": "One"}}]"#
-        let next = #"<https://api.github.com/x?page=2>; rel="next""#
+        let next = #"<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=2>; rel="last""#
         let transport = StubTransport(sequences: [
             "/repos/octo/revue/git/trees/main": [.init(status: 404, body: #"{"message": "Not Found"}"#)],
             "/repos/octo/revue/commits": [.init(headers: ["Link": next], body: commit), .init(body: commit)]
@@ -141,10 +141,12 @@ struct RepositoryStoresTests {
         await browser.loadTree()
         #expect(browser.tree.error as? GitHubError == .http(status: 404, message: "Not Found"))
 
-        await browser.loadMoreCommits()
-        #expect(browser.hasMoreCommits)
-        await browser.loadMoreCommits()
-        #expect(browser.commits.count == 2)
-        #expect(!browser.hasMoreCommits)
+        // Without a path the query lists every commit of the branch, with the same pager as a file history.
+        let store = PagedStore(repository: repository, query: FileHistoryQuery(ref: "main"), client: client(transport))
+        await store.reload()
+        #expect(store.items.count == 1 && store.pageCount == 2)
+        #expect(transport.requests.last?.url?.query()?.contains("path=") == false)
+        await store.go(toPage: 2)
+        #expect(store.page == 2 && store.items.count == 1)
     }
 }

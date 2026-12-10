@@ -85,7 +85,56 @@ public struct CheckSummary: Equatable, Sendable {
     }
 }
 
+/// Where a reviewer stands: their last approval or request for changes.
+public struct ReviewVerdict: Identifiable, Equatable, Sendable {
+    public let reviewer: Owner
+    public let approved: Bool
+
+    public var id: String { reviewer.login }
+}
+
 public enum Timeline {
+    /// The last verdict of every reviewer, in the order they were given. A review that only comments does
+    /// not change a verdict, and one that was dismissed takes it away.
+    public static func verdicts(in items: [TimelineItem]) -> [ReviewVerdict] {
+        var latest: [(login: String, verdict: ReviewVerdict)] = []
+        for case .entry(let entry) in items {
+            guard let reviewer = entry.author else { continue }
+            let verdict: ReviewVerdict?
+            switch entry.kind {
+            case .approved: verdict = ReviewVerdict(reviewer: reviewer, approved: true)
+            case .changesRequested: verdict = ReviewVerdict(reviewer: reviewer, approved: false)
+            case .dismissed: verdict = nil
+            case .comment, .reviewed: continue
+            }
+            latest.removeAll { $0.login == reviewer.login }
+            if let verdict { latest.append((reviewer.login, verdict)) }
+        }
+        return latest.map(\.verdict)
+    }
+
+    /// "a", "a and b", "a, b and c".
+    static func list(_ names: [String]) -> String {
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    /// Events of one kind that one person made within a minute, one after another, read as one:
+    /// four review requests become "requested a review from a, b, c and d".
+    static func joined(_ events: [IssueEvent]) -> [[IssueEvent]] {
+        let joinable: Set<String> = ["review_requested", "review_request_removed", "labeled", "unlabeled", "assigned", "unassigned"]
+        var groups: [[IssueEvent]] = []
+        for event in events {
+            if let last = groups.last?.last, joinable.contains(event.event), last.event == event.event, last.actor?.login == event.actor?.login,
+               abs(event.createdAt.timeIntervalSince(last.createdAt)) <= 60 {
+                groups[groups.count - 1].append(event)
+            } else {
+                groups.append([event])
+            }
+        }
+        return groups
+    }
+
     /// Comments, reviews and commits in the order they happened. Commits with nothing between them
     /// become one block. A commit without a date goes first: it cannot be newer than the pull request.
     public static func items(entries: [TimelineEntry], commits: [CommitSummary], events: [TimelineEvent] = []) -> [TimelineItem] {
@@ -119,18 +168,21 @@ public enum Timeline {
     /// The events worth a line in the conversation, worded. Kinds this app does not know are left out.
     public static func events(_ events: [IssueEvent]) -> [TimelineEvent] {
         let merges = events.filter { $0.event == "merged" }.map(\.createdAt)
-        return events.compactMap { event -> TimelineEvent? in
+        return joined(events).compactMap { group -> TimelineEvent? in
+            guard let event = group.first else { return nil }
             let described: (TimelineEvent.Kind, String)?
             switch event.event {
             case "review_requested", "review_request_removed":
-                let whom = event.requestedReviewer?.login ?? event.requestedTeam.map { "the team \($0.name)" }
-                described = whom.map {
-                    (.reviewRequest, event.event == "review_requested" ? "requested a review from \($0)" : "removed the review request for \($0)")
-                }
+                let whom = group.compactMap { $0.requestedReviewer?.login ?? $0.requestedTeam.map { "the team \($0.name)" } }
+                described = whom.isEmpty ? nil
+                    : (.reviewRequest, event.event == "review_requested" ? "requested a review from \(list(whom))" : "removed the review request for \(list(whom))")
             case "labeled", "unlabeled":
-                described = event.label.map { (.label, event.event == "labeled" ? "added the label \($0.name)" : "removed the label \($0.name)") }
+                let names = group.compactMap { $0.label?.name }
+                let noun = names.count == 1 ? "label" : "labels"
+                described = names.isEmpty ? nil : (.label, event.event == "labeled" ? "added the \(noun) \(list(names))" : "removed the \(noun) \(list(names))")
             case "assigned", "unassigned":
-                described = event.assignee.map { (.assignment, event.event == "assigned" ? "assigned \($0.login)" : "unassigned \($0.login)") }
+                let people = group.compactMap { $0.assignee?.login }
+                described = people.isEmpty ? nil : (.assignment, event.event == "assigned" ? "assigned \(list(people))" : "unassigned \(list(people))")
             case "renamed":
                 described = event.rename.map { (.renamed, "changed the title from \"\($0.from)\" to \"\($0.to)\"") }
             case "head_ref_force_pushed": described = (.forcePush, "force-pushed the branch")
@@ -243,6 +295,11 @@ public final class PullRequestStore {
         } catch {
             checks = .failed(error)
         }
+    }
+
+    /// Who approved and who asked for changes, from the loaded conversation.
+    public var verdicts: [ReviewVerdict] {
+        Timeline.verdicts(in: timeline.value ?? [])
     }
 
     public var hasRunningChecks: Bool {

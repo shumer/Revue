@@ -1,5 +1,6 @@
 import GitHubAPI
 import RevueCore
+import AppKit
 import SwiftUI
 
 /// Where the detail side can navigate to.
@@ -48,16 +49,25 @@ struct PagedList<Query: Equatable & Sendable, Item: Identifiable & Sendable, Row
             ForEach(store.items) { row($0) }
             if let error = store.state.error {
                 ErrorStateView(error: error) { await store.reload() }
-            } else if store.items.isEmpty, !store.state.isLoading, store.state.value != nil {
-                Text(emptyText)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
+            }
+        }
+        .overlay {
+            if store.items.isEmpty, store.state.error == nil {
+                if store.state.value != nil, !store.state.isLoading {
+                    ContentUnavailableView(emptyText, systemImage: "tray")
+                } else {
+                    // The first load: an empty list would look like "nothing here".
+                    ProgressView()
+                }
             }
         }
         // The previous page stays on screen while the next one loads; dim it so it does not look current.
-        .opacity(store.state.isLoading ? 0.5 : 1)
+        .opacity(store.state.isLoading && !store.items.isEmpty ? 0.5 : 1)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            PagerView(page: store.page, pageCount: store.pageCount, isLoading: store.state.isLoading) { await store.go(toPage: $0) }
+            // A list that fits one page has nowhere to go, so it gets no pager.
+            if store.pageCount > 1 {
+                PagerView(page: store.page, pageCount: store.pageCount, isLoading: store.state.isLoading) { await store.go(toPage: $0) }
+            }
         }
     }
 }
@@ -182,5 +192,116 @@ enum DurationText {
         guard let start, let end, end >= start else { return nil }
         return Duration.seconds(end.timeIntervalSince(start).rounded())
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+    }
+}
+
+extension Color {
+    /// A colour as GitHub sends it for a label: six hex digits, no "#". Anything else is grey.
+    init(gitHubHex hex: String) {
+        guard hex.count == 6, let value = Int(hex, radix: 16) else {
+            self = .gray
+            return
+        }
+        self.init(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
+}
+
+/// A label of a pull request: its colour as a dot, so the name stays readable on any background.
+struct LabelChip: View {
+    let label: IssueLabel
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color(gitHubHex: label.color)).frame(width: 8, height: 8)
+            Text(label.name).lineLimit(1)
+        }
+        .font(.caption)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color(gitHubHex: label.color).opacity(0.16), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(gitHubHex: label.color).opacity(0.35)))
+    }
+}
+
+extension Color {
+    /// System colours are tuned for fills. As text on a white background green, orange and yellow are
+    /// too pale to read, so in light appearance text gets a darker shade of the same colour.
+    private static func text(light: (Double, Double, Double), dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? dark : NSColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: 1)
+        })
+    }
+
+    /// Added lines, passed checks, approvals, an open pull request.
+    static let added = text(light: (0.10, 0.50, 0.22), dark: .systemGreen)
+    /// Removed lines.
+    static let removed = text(light: (0.81, 0.13, 0.18), dark: .systemRed)
+    /// Something that needs attention without being an error: running, outdated, pending.
+    static let caution = text(light: (0.60, 0.40, 0.0), dark: .systemOrange)
+    static let starred = text(light: (0.75, 0.53, 0.0), dark: .systemYellow)
+}
+
+extension View {
+    /// The look of every card: a comment, the checks, a token report. A border, because the fill alone
+    /// is nearly the colour of the page in both appearances.
+    func cardStyle(tint: Color? = nil) -> some View {
+        background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tint.map { AnyShapeStyle($0.opacity(0.55)) } ?? AnyShapeStyle(.separator)))
+    }
+}
+
+/// "2 hours ago", with the exact date and time on hover. The one way a moment is shown.
+struct RelativeDateText: View {
+    let date: Date
+
+    var body: some View {
+        Text(date.formatted(.relative(presentation: .named)))
+            .help(date.formatted(date: .abbreviated, time: .shortened))
+    }
+}
+
+/// Reload, in the toolbar of every screen that shows something of GitHub's.
+struct ReloadButton: View {
+    let action: () async -> Void
+
+    var body: some View {
+        Button("Reload", systemImage: "arrow.clockwise") { Task { await action() } }
+            .keyboardShortcut("r")
+            .help("Reload (Command-R)")
+    }
+}
+
+/// Opens the page of what is on screen in the browser. Last in every toolbar.
+struct OpenOnGitHubButton: View {
+    let url: URL?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Open on GitHub", systemImage: "arrow.up.right.square") {
+            if let url { openURL(url) }
+        }
+        .keyboardShortcut("o", modifiers: [.command, .shift])
+        .help("Open on GitHub (Shift-Command-O)")
+        .disabled(url == nil)
+    }
+}
+
+/// A multi-line text field with a border: a comment, a review summary, a description.
+struct BorderedTextEditor: View {
+    @Binding var text: String
+    let label: LocalizedStringKey
+    var minHeight: CGFloat = 70
+    var maxHeight: CGFloat = .infinity
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.body)
+            .frame(minHeight: minHeight, maxHeight: maxHeight)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            .accessibilityLabel(Text(label))
     }
 }

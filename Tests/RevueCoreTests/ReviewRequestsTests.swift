@@ -29,7 +29,9 @@ struct ReviewRequestsTests {
         let client = GitHubClient(token: "t", transport: transport)
         let watcher = ReviewRequestWatcher(archive: .init(fileURL: fileURL))
 
+        #expect(watcher.waiting.isEmpty)
         #expect(await watcher.check(accounts: [account]) { _ in client }.isEmpty)
+        #expect(watcher.waiting[account.id] == .init(count: 2, hasMore: false) && watcher.waiting[account.id]?.text == "2")
         #expect(await watcher.check(accounts: [account]) { _ in client }.isEmpty)
         let news = await watcher.check(accounts: [account]) { _ in client }
         #expect(news.map(\.account) == [account] && news.first?.pullRequests.map(\.ref.number) == [3])
@@ -50,11 +52,26 @@ struct ReviewRequestsTests {
         _ = await watcher.check(accounts: [account]) { _ in client }
         #expect(await watcher.check(accounts: [account]) { _ in client }.isEmpty)
         #expect(watcher.error as? GitHubError == .unauthorized)
+        // A count from before the failure is not shown as current.
+        #expect(watcher.waiting[account.id] == nil)
         #expect(await watcher.check(accounts: [account]) { _ in client }.first?.pullRequests.map(\.ref.number) == [2])
         #expect(watcher.error == nil)
 
         #expect(await watcher.check(accounts: [account]) { _ in throw AccountStoreError.missingToken }.isEmpty)
         #expect(watcher.error as? AccountStoreError == .missingToken)
+    }
+
+    @Test func aQueueLongerThanOnePageIsCountedAsAtLeastThatManyAndARemovedAccountIsForgotten() async {
+        let next = #"<https://api.github.com/search/issues?page=2>; rel="next""#
+        var reply = search([1, 2, 3])
+        reply.headers["Link"] = next
+        let client = GitHubClient(token: "t", transport: StubTransport(replies: ["/search/issues": reply]))
+        let watcher = ReviewRequestWatcher(archive: .init(fileURL: fileURL))
+
+        _ = await watcher.check(accounts: [account]) { _ in client }
+        #expect(watcher.waiting[account.id]?.text == "3+")
+        _ = await watcher.check(accounts: []) { _ in client }
+        #expect(watcher.waiting.isEmpty)
     }
 
     @Test func aFewRequestsGetABannerEachAndManyGetOne() {

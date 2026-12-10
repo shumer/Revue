@@ -33,7 +33,8 @@ struct QuickOpenView: View {
             Divider()
             results
         }
-        .frame(width: 560, height: 420)
+        // As tall as what was found: five results do not need a half-empty panel.
+        .frame(width: 560)
         .onAppear { isFocused = true }
         .onExitCommand { dismiss() }
         .task(id: text) {
@@ -47,6 +48,7 @@ struct QuickOpenView: View {
         if store.targets.isEmpty, !store.isSearching, store.error == nil {
             ContentUnavailableView("Nothing found", systemImage: "magnifyingglass",
                                    description: Text("Repositories are searched by name in your account and your organizations."))
+                .frame(height: 220)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -55,9 +57,12 @@ struct QuickOpenView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(index == highlighted ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            // The colours of a selected row in any list of the system.
+                            .foregroundStyle(index == highlighted ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor)) : AnyShapeStyle(.primary))
+                            .background(index == highlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                             .onTapGesture { choose(index) }
+                            .onHover { if $0 { highlighted = index } }
                     }
                     if let error = store.error {
                         Label("The search on GitHub failed. \(ErrorText.describe(error))", systemImage: "exclamationmark.triangle")
@@ -67,6 +72,8 @@ struct QuickOpenView: View {
                 }
                 .padding(8)
             }
+            // A scroll view has no height of its own; this gives it the height of its rows, up to a limit.
+            .frame(height: min(CGFloat(store.targets.count) * 46 + (store.error == nil ? 16 : 70), 360))
         }
     }
 

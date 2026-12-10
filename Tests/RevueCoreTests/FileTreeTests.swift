@@ -23,6 +23,17 @@ struct FileTreeTests {
         #expect(nodes[3].kind == .submodule)
     }
 
+    @Test func findsFilesByWordsOfTheirPathNamesFirst() {
+        let nodes = FileTree.build(from: entries + [.init(path: "Sources/Core/filter.md", type: "blob", size: 1)])
+        // Matches by name come before matches by folder; folders and submodules are never listed.
+        #expect(FileTree.files(matching: "FILE", in: nodes).map(\.path) == ["Sources/file2.swift", "Sources/file10.swift"])
+        #expect(FileTree.files(matching: "core", in: nodes).map(\.path) == ["Sources/Core/A.swift", "Sources/Core/filter.md"])
+        #expect(FileTree.files(matching: "core swift", in: nodes).map(\.path) == ["Sources/Core/A.swift"])
+        #expect(FileTree.files(matching: "txt", in: nodes, limit: 1).map(\.path) == ["a.txt"])
+        #expect(FileTree.files(matching: "vendor", in: nodes).isEmpty)
+        #expect(FileTree.files(matching: "  ", in: nodes).isEmpty && FileTree.files(matching: "nothing", in: nodes).isEmpty)
+    }
+
     @Test func findsNodesByPath() {
         let nodes = FileTree.build(from: entries)
         #expect(FileTree.node(at: "Sources/Core/A.swift", in: nodes)?.size == 9)

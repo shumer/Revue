@@ -23,7 +23,7 @@ extension PullRequestStatus {
 
     var color: Color {
         switch self {
-        case .open: .green
+        case .open: .added
         case .draft: .secondary
         case .merged: .purple
         case .closed: .red
@@ -53,39 +53,52 @@ struct PullRequestListView: View {
     var body: some View {
         PagedList(store: store, emptyText: "No pull requests here.") { item in
             NavigationLink(value: Route.pullRequest(item.ref)) {
-                HStack(spacing: 10) {
-                    Image(systemName: item.status.systemImage)
-                        .foregroundStyle(item.status.color)
-                        .help(Text(item.status.title))
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 12) {
+                    // Who opened it, with the state of the pull request in the corner.
+                    AvatarView(url: item.author?.avatarUrl, size: 32)
+                        .overlay(alignment: .bottomTrailing) {
+                            // Open is what nearly every row is; a badge on all of them marks nothing.
+                            if item.status != .open {
+                            Image(systemName: item.status.systemImage)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 16, height: 16)
+                                .background(item.status.color, in: Circle())
+                                .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                                .offset(x: 4, y: 4)
+                                .help(Text(item.status.title))
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(item.title)
+                            .fontWeight(.medium)
                             .lineLimit(1)
-                        Text(subtitle(item))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    ForEach(item.labels.prefix(3), id: \.name) { label in
-                        Text(label.name)
-                            .font(.caption)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary, in: Capsule())
-                    }
-                    Text(item.updatedAt.formatted(.relative(presentation: .named)))
+                        HStack(spacing: 6) {
+                            if item.status != .open {
+                                Text(item.status.title).foregroundStyle(item.status.color)
+                                Text(verbatim: "·")
+                            }
+                            Text(verbatim: showsRepository ? "\(item.ref.repository) #\(item.ref.number)" : "#\(item.ref.number)")
+                                .monospacedDigit()
+                            if let author = item.author?.login {
+                                Text(verbatim: "·")
+                                Text(author)
+                            }
+                        }
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 12)
+                    ForEach(item.labels.prefix(3), id: \.name) { LabelChip(label: $0) }
+                    RelativeDateText(date: item.updatedAt)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 90, alignment: .trailing)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 6)
             }
         }
-    }
-
-    private func subtitle(_ item: PullRequestSummary) -> String {
-        let place = showsRepository ? "\(item.ref.repository) #\(item.ref.number)" : "#\(item.ref.number)"
-        guard let author = item.author?.login else { return place }
-        return "\(place) by \(author)"
     }
 }
 
@@ -151,11 +164,7 @@ struct PullRequestQueueView: View {
         PullRequestListView(store: store, showsRepository: true)
             .navigationTitle(title)
             .toolbar {
-                ToolbarItem {
-                    Button("Reload", systemImage: "arrow.clockwise") { Task { await store.reload() } }
-                        .keyboardShortcut("r")
-                        .help("Reload (Command-R)")
-                }
+                ToolbarItem { ReloadButton { await store.reload() } }
             }
             .task { await store.reload() }
     }
@@ -167,7 +176,9 @@ struct PullRequestView: View {
     @ViewState private var store: PullRequestStore
     @ViewState private var review: ReviewStore
     @ViewState private var tab = Tab.conversation
-    @Environment(\.openURL) private var openURL
+    @ViewState private var isFinishingReview = false
+    /// Bumped by a click on the checks in the header, to bring the checks card into view.
+    @ViewState private var checksSignal = 0
 
     init(ref: PullRequestRef, client: GitHubClient) {
         _store = ViewState(initialValue: PullRequestStore(ref: ref, client: client))
@@ -189,7 +200,8 @@ struct PullRequestView: View {
                     switch tab {
                     case .conversation: conversation(pullRequest)
                     case .commits: commits
-                    case .files: FilesChangedView(store: review, pullRequest: pullRequest) { await store.loadTimeline() }
+                    case .files:
+                        FilesChangedView(store: review, pullRequest: pullRequest, isFinishing: $isFinishingReview) { await store.loadTimeline() }
                     }
                 }
             }
@@ -206,24 +218,22 @@ struct PullRequestView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            ToolbarItem {
-                Button("Reload", systemImage: "arrow.clockwise") {
-                    Task {
-                        await store.load()
-                        // Pending comments stay; only what GitHub holds is fetched again.
-                        if review.files.value != nil { await review.load() }
-                    }
+            if tab == .files, store.pullRequest.value != nil {
+                // What a reviewer came for, where the eye lands, with what is waiting to be sent.
+                ToolbarItem(placement: .primaryAction) {
+                    Button(review.pending.isEmpty ? "Finish review..." : "Finish review (\(review.pending.count))...") { isFinishingReview = true }
+                        .buttonStyle(.borderedProminent)
+                        .help("Write the summary, choose the verdict and send the review with its comments")
                 }
-                .keyboardShortcut("r")
-                .help("Reload (Command-R)")
             }
             ToolbarItem {
-                Button("Open on GitHub", systemImage: "safari") {
-                    if let url = store.pullRequest.value?.htmlUrl { openURL(url) }
+                ReloadButton {
+                    await store.load()
+                    // Pending comments stay; only what GitHub holds is fetched again.
+                    if review.files.value != nil { await review.load() }
                 }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Open on GitHub (Shift-Command-O)")
             }
+            ToolbarItem { OpenOnGitHubButton(url: store.pullRequest.value?.htmlUrl) }
         }
         .tabShortcuts([Tab.conversation, .commits, .files], selection: $tab)
         .task {
@@ -243,22 +253,44 @@ struct PullRequestView: View {
                 Text("\(pullRequest.user?.login ?? "Someone") wants to merge \(pullRequest.head.label ?? pullRequest.head.ref) into \(pullRequest.base.ref)")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                checksChip
                 Spacer()
                 if let additions = pullRequest.additions, let deletions = pullRequest.deletions {
-                    Text(verbatim: "+\(additions)").foregroundStyle(.green)
-                    Text(verbatim: "-\(deletions)").foregroundStyle(.red)
+                    Text(verbatim: "+\(additions)").foregroundStyle(Color.added)
+                    Text(verbatim: "-\(deletions)").foregroundStyle(Color.removed)
                 }
                 if let files = pullRequest.changedFiles {
                     Text("\(files) files").foregroundStyle(.secondary)
                 }
             }
             .font(.callout)
-            if pullRequest.status == .open || pullRequest.status == .draft {
-                mergeability(pullRequest)
+            // The diff and the commits need the room; what can be done with the pull request is on the conversation.
+            if tab == .conversation {
+                if pullRequest.status == .open || pullRequest.status == .draft {
+                    mergeability(pullRequest)
+                }
+                PullRequestActionsBar(store: store, pullRequest: pullRequest)
             }
-            PullRequestActionsBar(store: store, pullRequest: pullRequest)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, tab == .conversation ? 16 : 10)
+    }
+
+    /// How the checks stand, on every tab. A click shows the card with each of them.
+    @ViewBuilder
+    private var checksChip: some View {
+        if let summary = store.checks.value.flatMap(CheckSummary.init) {
+            Button {
+                tab = .conversation
+                checksSignal += 1
+            } label: {
+                Label(summary.counts, systemImage: summary.state.systemImage)
+                    .foregroundStyle(summary.state.tint)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help("\(summary.title). Click to see the checks.")
+        }
     }
 
     @ViewBuilder
@@ -269,10 +301,10 @@ struct PullRequestView: View {
                 .font(.callout).foregroundStyle(.secondary)
         case (false, _):
             Label("This branch has conflicts with the base branch.", systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.orange)
+                .font(.callout).foregroundStyle(Color.caution)
         case (true, "clean"):
             Label("No conflicts, ready to merge.", systemImage: "checkmark.circle")
-                .font(.callout).foregroundStyle(.green)
+                .font(.callout).foregroundStyle(Color.added)
         case (true, "blocked"):
             Label("No conflicts, but merging is blocked by a required review or check.", systemImage: "lock")
                 .font(.callout).foregroundStyle(.secondary)
@@ -281,7 +313,7 @@ struct PullRequestView: View {
                 .font(.callout).foregroundStyle(.secondary)
         case (true, "unstable"):
             Label("No conflicts, but some checks are failing or still running.", systemImage: "exclamationmark.circle")
-                .font(.callout).foregroundStyle(.orange)
+                .font(.callout).foregroundStyle(Color.caution)
         case (true, _):
             Label("No conflicts with the base branch.", systemImage: "checkmark.circle")
                 .font(.callout).foregroundStyle(.secondary)
@@ -289,7 +321,23 @@ struct PullRequestView: View {
     }
 
     private func conversation(_ pullRequest: PullRequest) -> some View {
-        ScrollView {
+        ScrollViewReader { proxy in
+            ScrollView {
+                conversationItems(pullRequest)
+                    // Text is read in a column, not across the whole of a wide window.
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: checksSignal) {
+                withAnimation { proxy.scrollTo(Self.checksAnchor, anchor: .top) }
+            }
+        }
+    }
+
+    private static let checksAnchor = "checks"
+
+    private func conversationItems(_ pullRequest: PullRequest) -> some View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 CommentCard(author: pullRequest.user, action: "opened this pull request", date: pullRequest.createdAt,
                             text: pullRequest.body ?? "", tint: nil)
@@ -316,9 +364,8 @@ struct PullRequestView: View {
                     }
                 }
                 ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
+                    .id(Self.checksAnchor)
             }
-            .padding(16)
-        }
     }
 
     /// Commits between two entries of the conversation, each opening the commit.
@@ -362,7 +409,7 @@ extension TimelineEntry.Kind {
 
     var tint: Color? {
         switch self {
-        case .approved: .green
+        case .approved: .added
         case .changesRequested: .red
         case .comment, .reviewed, .dismissed: nil
         }
@@ -390,8 +437,8 @@ extension TimelineEvent.Kind {
         switch self {
         case .merged: .purple
         case .closed: .red
-        case .reopened: .green
-        case .forcePush: .orange
+        case .reopened: .added
+        case .forcePush: .caution
         case .reviewRequest, .label, .renamed, .assignment, .draft, .branch, .dismissal: .secondary
         }
     }
@@ -412,9 +459,7 @@ struct EventRow: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
             Spacer()
-            Text(event.date.formatted(.relative(presentation: .named)))
-                .foregroundStyle(.secondary)
-                .help(event.date.formatted(date: .abbreviated, time: .shortened))
+            RelativeDateText(date: event.date).foregroundStyle(.secondary)
         }
         .font(.callout)
         .padding(.horizontal, 12)
@@ -443,9 +488,7 @@ struct CommentCard<Accessory: View>: View {
                 Text(action).foregroundStyle(tint ?? .secondary)
                 Spacer()
                 if let date {
-                    Text(date.formatted(.relative(presentation: .named)))
-                        .foregroundStyle(.secondary)
-                        .help(date.formatted(date: .abbreviated, time: .shortened))
+                    RelativeDateText(date: date).foregroundStyle(.secondary)
                 }
                 accessory()
             }
@@ -456,8 +499,7 @@ struct CommentCard<Accessory: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder((tint ?? .clear).opacity(0.5)))
+        .cardStyle(tint: tint)
     }
 }
 
@@ -481,9 +523,9 @@ extension CheckState {
 
     var tint: Color {
         switch self {
-        case .success: .green
+        case .success: .added
         case .failure: .red
-        case .pending: .orange
+        case .pending: .caution
         case .cancelled, .skipped, .neutral: .secondary
         }
     }
@@ -532,8 +574,7 @@ struct ChecksView: View {
                         }
                     }
                 }
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(summary.state.tint.opacity(summary.state == .success ? 0.25 : 0.5)))
+                .cardStyle(tint: summary.state == .success ? nil : summary.state.tint)
                 // What needs attention is shown without a click.
                 .onChange(of: summary.state, initial: true) { isExpanded = summary.state != .success }
             }
@@ -615,6 +656,6 @@ struct ChecksView: View {
         VStack(alignment: .leading, spacing: 8, content: content)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            .cardStyle()
     }
 }

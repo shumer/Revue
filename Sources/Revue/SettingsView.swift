@@ -42,10 +42,13 @@ struct GeneralSettingsView: View {
                     Divider()
                     ForEach(fontFamilies, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
-                Stepper(value: $store.settings.codeFontSize, in: AppSettings.codeFontSizes, step: 1) {
-                    LabeledContent("Size", value: "\(Int(store.settings.codeFontSize)) pt")
+                LabeledContent("Size") {
+                    Text("\(Int(store.settings.codeFontSize)) pt").monospacedDigit()
+                    Stepper("Size", value: $store.settings.codeFontSize, in: AppSettings.codeFontSizes, step: 1)
+                        .labelsHidden()
                 }
-                Text(verbatim: "func review(_ pull: PullRequest) -> Verdict { .approve }")
+                // Short enough to fit the form at the largest size.
+                Text(verbatim: "let merged = pull.merge()")
                     .font(store.codeFont.font)
                     .lineLimit(1)
                     .accessibilityLabel("Sample of the code font")

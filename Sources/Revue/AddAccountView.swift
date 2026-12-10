@@ -32,6 +32,10 @@ struct AddAccountView: View {
             Text("Paste a personal access token, classic or fine-grained. It is stored in the Keychain.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let page = URL(string: "https://github.com/settings/tokens") {
+                Link("Create a token on GitHub", destination: page)
+                    .font(.callout)
+            }
 
             SecureField("Token", text: $token, prompt: Text(verbatim: "ghp_... / github_pat_..."))
                 .textFieldStyle(.roundedBorder)
@@ -138,12 +142,12 @@ struct TokenReportView: View {
             ForEach(warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .cardStyle()
     }
 
     private var warnings: [String] {

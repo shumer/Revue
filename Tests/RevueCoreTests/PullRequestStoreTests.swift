@@ -130,16 +130,64 @@ struct PullRequestStoreTests {
         await store.loadTimeline()
 
         let items = store.timeline.value ?? []
-        #expect(items.map(\.id) == ["commits-a1", "event-1", "event-2", "event-3", "event-4", "event-5", "event-6", "event-7", "event-8",
+        #expect(items.map(\.id) == ["commits-a1", "event-1", "event-3", "event-4", "event-5", "event-6", "event-7", "event-8",
                                     "event-9", "event-10", "comment-1", "event-13", "event-15"])
         let texts = items.compactMap { item -> String? in
             if case .event(let event) = item { event.text } else { nil }
         }
-        #expect(texts == ["requested a review from b", "requested a review from the team core", "removed the review request for b",
+        #expect(texts == ["requested a review from b and the team core", "removed the review request for b",
                           "added the label bug", "removed the label bug", "changed the title from \"Old\" to \"New\"", "force-pushed the branch",
                           "assigned c", "closed this pull request", "reopened this pull request", "merged this pull request", "deleted the branch"])
         #expect(!store.timelineIsCut)
         #expect(Timeline.events([]).isEmpty)
+    }
+
+    @Test func eventsOfOneKindByOnePersonAtOnceReadAsOne() throws {
+        let json = "[" + [
+            event(1, "review_requested", at: "2026-12-01T10:00:00Z", #", "requested_reviewer": {"login": "b"}"#),
+            event(2, "review_requested", at: "2026-12-01T10:00:01Z", #", "requested_reviewer": {"login": "c"}"#),
+            event(3, "review_requested", at: "2026-12-01T10:00:02Z", #", "requested_reviewer": {"login": "d"}"#),
+            // Later than a minute after the last one: a request of its own.
+            event(4, "review_requested", at: "2026-12-01T10:05:00Z", #", "requested_reviewer": {"login": "e"}"#),
+            event(5, "labeled", at: "2026-12-01T10:05:01Z", #", "label": {"name": "bug", "color": "ff0000"}"#),
+            event(6, "labeled", at: "2026-12-01T10:05:02Z", #", "label": {"name": "ui", "color": "00ff00"}"#),
+            // Force pushes are never joined, however close.
+            event(7, "head_ref_force_pushed", at: "2026-12-01T10:05:03Z"),
+            event(8, "head_ref_force_pushed", at: "2026-12-01T10:05:04Z")
+        ].joined(separator: ",") + "]"
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        var events = try decoder.decode([IssueEvent].self, from: Data(json.utf8))
+        #expect(Timeline.events(events).map(\.text) == ["requested a review from b, c and d", "requested a review from e",
+                                                        "added the labels bug and ui", "force-pushed the branch", "force-pushed the branch"])
+        #expect(Timeline.events(events).map(\.id) == ["event-1", "event-4", "event-5", "event-7", "event-8"])
+        // Another person in between breaks the run.
+        events = try decoder.decode([IssueEvent].self, from: Data(json.replacingOccurrences(of: #""id": 2, "event": "review_requested", "actor": {"login": "a"}"#,
+                                                                                         with: #""id": 2, "event": "review_requested", "actor": {"login": "z"}"#).utf8))
+        #expect(Timeline.events(events).prefix(3).map(\.text) == ["requested a review from b", "requested a review from c", "requested a review from d"])
+    }
+
+    @Test func theLastVerdictOfEachReviewerStands() {
+        func entry(_ id: Int, _ kind: TimelineEntry.Kind, by login: String?) -> TimelineItem {
+            .entry(TimelineEntry(id: "review-\(id)", kind: kind, author: login.map { Owner(login: $0) }, body: "",
+                                 date: Date(timeIntervalSince1970: Double(id)), htmlUrl: URL(filePath: "/")))
+        }
+        let items = [
+            entry(1, .approved, by: "ann"),
+            entry(2, .changesRequested, by: "bob"),
+            entry(3, .comment, by: "bob"),
+            entry(4, .reviewed, by: "ann"),
+            entry(5, .changesRequested, by: "ann"),
+            entry(6, .approved, by: "cy"),
+            entry(7, .dismissed, by: "cy"),
+            entry(8, .approved, by: nil),
+            entry(9, .approved, by: "bob")
+        ]
+        // Comments change nothing, a dismissal takes the verdict away, and the order is that of the last word.
+        #expect(Timeline.verdicts(in: items) == [ReviewVerdict(reviewer: Owner(login: "ann"), approved: false),
+                                                ReviewVerdict(reviewer: Owner(login: "bob"), approved: true)])
+        #expect(Timeline.verdicts(in: []).isEmpty)
     }
 
     @Test func aConversationLongerThanTheLimitSaysSo() async {

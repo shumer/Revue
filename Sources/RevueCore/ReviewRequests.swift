@@ -67,6 +67,18 @@ public enum ReviewRequests {
 public final class ReviewRequestWatcher {
     public typealias Archive = JSONArchive<[String: [String]]>
 
+    /// How many pull requests wait for the review of an account, as of the last look.
+    public struct Waiting: Equatable, Sendable {
+        public let count: Int
+        /// The queue is longer than the page that was read.
+        public let hasMore: Bool
+
+        /// "3", or "30+" for a queue longer than one page.
+        public var text: String { hasMore ? "\(count)+" : String(count) }
+    }
+
+    /// By account. An account that was not looked at yet, or whose look failed, has no entry.
+    public private(set) var waiting: [UUID: Waiting] = [:]
     /// Why the last look failed, shown on the settings page. Nil after a look that worked.
     public private(set) var error: (any Error)?
 
@@ -90,15 +102,20 @@ public final class ReviewRequestWatcher {
         var failure: (any Error)?
         for account in accounts {
             do {
-                let current = try await PullRequestQuery.reviewRequested.page(1, client: try client(account)).items
+                let page = try await PullRequestQuery.reviewRequested.page(1, client: try client(account))
+                let current = page.items
+                waiting[account.id] = Waiting(count: current.count, hasMore: page.hasNext)
                 let key = account.id.uuidString
                 let fresh = ReviewRequests.fresh(current, seen: seen[key])
                 if !fresh.isEmpty { news.append(ReviewRequestNews(account: account, pullRequests: fresh)) }
                 seen[key] = current.map { ReviewRequests.key($0.ref) }
             } catch {
                 failure = error
+                // A number from an earlier look would be shown as current.
+                waiting[account.id] = nil
             }
         }
+        waiting = waiting.filter { id, _ in accounts.contains { $0.id == id } }
         // Accounts that were removed do not need a record any more.
         let known = Set(accounts.map(\.id.uuidString))
         seen = seen.filter { known.contains($0.key) }

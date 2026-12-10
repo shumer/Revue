@@ -83,10 +83,19 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | `CheckStore` | one check: its steps, annotations and log, starting it again and cancelling its run | `CheckView` |
 | `QuickOpenStore` | what quick open lists for the text typed: local matches, then the search on GitHub | `QuickOpenView` |
 | `NewPullRequestStore` | the form for a new pull request | `NewPullRequestSheet` |
-| `RepositoryBrowser` | branch, file tree, open file, commits of one repository | `RepositoryView` |
+| `RepositoryBrowser` | branch, file tree, open file and its blame of one repository | `RepositoryView` |
 
 Loads are guarded against stale answers: after every `await` a store checks that the account, owner, branch,
 file or page it asked for is still the current one, and drops the answer otherwise.
+
+Shared look lives in `SharedViews.swift` and is used instead of being repeated: the text colours
+`Color.added`, `.removed`, `.caution` and `.starred` (darker in light appearance, where the system green,
+orange and yellow are unreadable as text), `cardStyle(tint:)` for every card, `RelativeDateText` for every
+moment (relative, exact on hover), `ReloadButton` and `OpenOnGitHubButton` for the toolbars, and
+`BorderedTextEditor` for every multi-line field. What a view shows but could get wrong is computed in the
+core with tests: `Timeline.verdicts` (the last verdict of each reviewer), the joining of events in
+`Timeline.events`, `FileTree.files(matching:)` (the file filter) and `DiffLine.indentation` (where a wrapped
+line of a diff continues).
 
 Every paged screen uses `PagedStore` with the `PagedList` and `PagerView` views; a new list is a query type
 and a loader, not a new store. `Timeline.merge` turns comments and reviews into one conversation,
@@ -152,7 +161,9 @@ windows there are.
   account through the same `PullRequestQuery` the sidebar queue uses, compares it with what it saw last
   time and returns what is new. `ReviewRequests` decides the wording and how many banners there are.
   `ReviewRequestNotifier` (app) is the only code that talks to `UserNotifications`; a click sets a target
-  that `RootView` shows.
+  that `RootView` shows. The watcher also keeps how many pull requests wait per account (`waiting`), which
+  the sidebar shows as a badge, so the queue is read every 5 minutes whether or not banners are turned on;
+  the setting only decides whether the news is posted.
 - **Updates.** `UpdateStore` (core) asks `GitHubClient.latestRelease` with an anonymous client (the
   repository is public, and a token would tie the check to an account) and keeps the state the settings
   and the sidebar show. `UpdateCheck` (core) holds every decision: which release counts, whether the

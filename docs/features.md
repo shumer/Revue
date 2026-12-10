@@ -17,10 +17,17 @@ What Revue does today. Updated in the same commit as the feature it describes.
 - **Work**: "Waiting for review" (open pull requests where your review is requested) and "My pull requests"
   (open ones you opened), across all repositories, most recently updated first, paged. Both come from GitHub
   search, so a classic token that is not authorized for an organization silently misses that organization.
+  "Waiting for review" shows how many are waiting, from the look the app takes at the queue every 5
+  minutes ("30+" when the queue is longer than one page).
+  A row shows the author's avatar, the title, where it is and who opened it, its first three labels in
+  their colours, and when it last changed. A draft, merged or closed pull request also has its state as
+  a word and as a mark on the avatar; an open one, which is the usual case, has neither. A list that
+  fits one page shows no pager.
 - **Starred**: repositories marked with the star. Kept in the app per account, not on GitHub, so starring
   here does not change your GitHub stars.
 - **Repositories**: an owner picker (you or one of your organizations) and the ten repositories of that
-  owner with the most recent pushes. The owner is remembered per account.
+  owner with the most recent pushes. The owner is remembered per account. A private repository has a
+  small lock after its name.
 - **All repositories**: opens the full list for an owner.
 
 An account can see thousands of repositories, so the full list is never loaded into the sidebar.
@@ -43,7 +50,9 @@ Command-K, or "Quick Open..." in the Go menu.
 | --- | --- |
 | Command-K | Quick open |
 | Command-[ | Back |
-| Command-R | Reload the pull request, the queue or the check on screen |
+| Command-R | Reload what is on screen: a queue, a repository, a list of repositories, a pull request, a commit or a check |
+| Command-Return | Send what is being written: a line comment, a reply, a review, a new pull request |
+| Escape | Leave a line comment or a reply without sending it |
 | Command-1, 2, 3 | The tabs of a repository (Code, Commits, Pull requests) and of a pull request (Conversation, Commits, Files changed) |
 | Shift-Command-O | Open what is on screen on GitHub |
 | Command-F | Find in the file or the log on screen |
@@ -57,7 +66,8 @@ pull request or commit was opened. For a repository that is the Code tab with th
 - The repositories of one owner, most recently pushed first, 30 per page, with a pager at the bottom.
 - Search by name runs on GitHub (`in:name`, forks included), so it covers every repository of the owner.
   GitHub search returns at most the first 1000 matches.
-- The owner can be switched in the toolbar without leaving the screen.
+- The owner can be switched in the toolbar without leaving the screen; it is the same choice as the owner
+  picker of the sidebar, which follows.
 - Each row has a star button. Opening a repository pushes it onto the screen, with Back to return.
 
 ## Repository
@@ -65,18 +75,23 @@ pull request or commit was opened. For a repository that is the Code tab with th
 Three tabs: Code, Commits, Pull requests.
 
 - **Code**: the file tree of the selected branch and a read-only viewer. The README opens by default.
+  - **Filter files** above the tree: type a part of a name and the tree becomes a flat list of the files
+    whose path contains every word typed, those whose name matches first (the first 200). Nothing is asked
+    of GitHub for it.
+  - The open file has three views: Source, Blame and History.
   - Text files are shown with line numbers and syntax highlighting (highlight.js through Highlightr, light
     and dark themes). Files over 300 000 characters are shown without colors.
   - Images are shown as images. Binary files and files over 1 MB are not downloaded; a link opens them on
     GitHub.
   - Cmd+F searches inside the open file.
-  - **Blame** (text files): every line with the commit that last changed it: date, author and the first
-    line of the message, written once per run of lines from the same commit. A click opens the commit.
-    Lines wrap here instead of scrolling sideways.
+  - **Blame** (text files): every line with the commit that last changed it: month, year and author,
+    written once per run of lines from the same commit, with the title of the commit on hover. A click
+    opens the commit. Lines wrap here instead of scrolling sideways.
   - **History**: the commits that changed the open file on the selected branch, newest first, paged.
     Works for any file, also images and binaries.
   - Very large repositories come back from GitHub truncated; the tree says so.
-- **Commits**: the history of the selected branch, 50 at a time.
+- **Commits**: the history of the selected branch, newest first, 30 per page, with the same pager as the
+  history of a file.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
   paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
   last update.
@@ -87,31 +102,36 @@ Three tabs: Code, Commits, Pull requests.
     sides can be changed. Without any fork both branches are in the same repository. The first 100 branches
     of each repository are listed. The new pull request opens as soon as GitHub created it. Forks that
     belong to an organization or were renamed are not found; open the fork itself in that case.
-- **Toolbar**: star, branch picker (first 100 branches), open the current file or repository on GitHub.
+- **Toolbar**: star, branch picker (first 100 branches), reload, open the current file or repository on
+  GitHub.
 
 ## Commit
 
 Opens from any commit row (branch history, file history, pull request commits) and from blame, with Back to
 return.
 
-- The title and the rest of the message, author, date, full sha, added and removed lines, and a note when it
+- The title and the rest of the message, author, when it was made (the exact time on hover), full sha, added and removed lines, and a note when it
   is a merge commit.
 - The changed files and the unified diff of the selected one, the same view as in a pull request but
   read-only: a commit takes no comments here. GitHub sends the first 300 files of a commit.
-- Toolbar: open on GitHub.
+- Toolbar: reload, open on GitHub.
 
 ## Pull request
 
 Opens from any pull request list and takes the whole right side, with Back to return.
 
-- **Header**: title, status, author, source and target branch, added and removed lines, changed files. For an
+- **Header**: title, status, author, source and target branch, how the checks stand ("1 failed, 1
+  passed"; a click goes to the checks card), added and removed lines, changed files. For an
   open pull request, whether it can be merged: conflicts, blocked by a required review or check, behind the
-  base branch, failing checks, or still being computed by GitHub.
+  base branch, failing checks, or still being computed by GitHub. That line and the actions are shown on
+  the Conversation tab only; on Commits and Files changed the header is two lines, so the diff gets the room.
 - **Conversation**: laid out like the pull request page on GitHub. The description first, then comments,
   submitted reviews, pushed commits and events in the order they happened; commits with nothing between
   them are one block, and each opens its commit. Approvals and change requests are marked. A review that
   only carries inline comments is not shown here; it belongs to the diff.
-  Events are one line each: a review requested or taken back, a label added or removed, a force push, a
+  The text is laid out in a column up to 900 points wide, however wide the window is.
+  Events are one line each, and several of one kind that one person made within a minute are one line
+  ("requested a review from a, b and c"): a review requested or taken back, a label added or removed, a force push, a
   new title, an assignment, draft and ready for review, closed, reopened, merged, the branch deleted or
   restored, the base branch changed, a review dismissed. Other kinds of events are left out.
   The whole conversation is loaded, up to 500 comments, 500 reviews, 500 events and the 250 commits GitHub
@@ -129,17 +149,22 @@ Opens from any pull request list and takes the whole right side, with Back to re
   100 checks are listed.
 - **Commits**: the commits of the pull request (up to the 250 GitHub lists).
 - **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
-  diff of the selected one, with line numbers on both sides and syntax highlighting. A file GitHub sends
+  diff of the selected one, with line numbers on both sides and syntax highlighting. In the list the name
+  of a file is shown whole and its folder gives way. A long line wraps under its own code, keeping its
+  indentation. A file GitHub sends
   no diff for (binary, only renamed, too large) says so. The first 1000 files are loaded.
-- **Toolbar**: reload, open on GitHub.
+- **Toolbar**: on Files changed, **Finish review...** with the number of pending comments; reload, open on
+  GitHub.
 
 ### Review
 
-- Hover a line of the diff and press the comment button to write a comment on it. The comment is kept as
+- Hover a line of the diff and press the comment button, in the column of the plus and minus marks, to
+  write a comment on it. The comment is kept as
   **pending**: nothing is sent yet, and it can be deleted. Pending comments live only while the pull request
   is open on screen; leaving the pull request or quitting drops them.
-- **Finish review...** opens the last step: a summary, the verdict (Comment, Approve, Request changes) and
-  **Submit review**, which sends the summary and every pending comment in one request. Request changes
+- **Finish review...** in the toolbar opens the last step: a summary, the verdict (Comment, Approve,
+  Request changes) and a button named after the verdict (**Send comments**, **Approve**, **Request
+  changes**), which sends the summary and every pending comment in one request. Request changes
   needs a summary; Comment needs a summary or at least one pending comment. If GitHub refuses (for example
   approving your own pull request), its reason is shown and nothing is lost.
 - Existing threads are shown under their line. A thread can be replied to (sent at once) and resolved or
@@ -154,11 +179,14 @@ Under the header. Every button names what it does, and GitHub's reason is shown 
 - **Merge...** (open pull requests): choose among the methods the repository allows (merge commit, squash,
   rebase) and confirm with a button that names the method. The merge is sent for the commit that is on
   screen; if the branch moved since, GitHub refuses and the pull request has to be reloaded. Disabled for
-  drafts and when GitHub reports conflicts. The commit message is GitHub's default.
+  drafts and when GitHub reports conflicts. The button is highlighted only when GitHub reports the pull
+  request as ready to merge. The commit message is GitHub's default.
 - **Close pull request**, with a confirmation, and **Reopen pull request** for a closed one.
 - **Delete branch**, with a confirmation, on a merged pull request whose branch lives in the same repository
   and when the repository does not delete merged branches itself.
-- **Reviewers**: the people whose review is requested, each with a button to take the request back, and
+- **Reviewers**: first everyone who approved or requested changes, with a check or a cross (the last
+  verdict of each person; a dismissed review does not count), then the people whose review is still
+  requested, with a clock. A click on a requested person offers to take the request back. And
   **Request review...**, a list of the first 100 people who can be assigned, with a filter; a login that is
   not in the list can be typed. Requesting notifies the person. Teams are not supported.
 - Marking a draft as ready, editing the title or description, and labels are not built.

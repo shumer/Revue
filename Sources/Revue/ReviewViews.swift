@@ -6,10 +6,10 @@ import SwiftUI
 struct FilesChangedView: View {
     let store: ReviewStore
     let pullRequest: PullRequest
+    /// Owned by the pull request screen, whose toolbar holds the "Finish review" button.
+    @Binding var isFinishing: Bool
     /// Called after GitHub accepted a review, so the conversation can pick it up.
     let onSubmitted: () async -> Void
-
-    @ViewState private var isFinishing = false
 
     var body: some View {
         Group {
@@ -20,8 +20,11 @@ struct FilesChangedView: View {
                 ErrorStateView(error: error) { await store.loadFiles() }
             case .loaded(let files):
                 VStack(spacing: 0) {
-                    bar(files)
-                    Divider()
+                    // The bar is there only when it has something to say; the diff gets the room otherwise.
+                    if store.filesTruncated || store.threads.error != nil {
+                        bar(files)
+                        Divider()
+                    }
                     ChangedFilesView(files: files, review: store)
                 }
             }
@@ -44,23 +47,17 @@ struct FilesChangedView: View {
 
     private func bar(_ files: [ReviewFile]) -> some View {
         HStack(spacing: 12) {
-            Text(store.filesTruncated ? "First \(files.count) files, the rest are on GitHub" : "\(files.count) files")
-                .foregroundStyle(.secondary)
+            if store.filesTruncated {
+                Text("First \(files.count) files, the rest are on GitHub").foregroundStyle(.secondary)
+            }
             if let error = store.threads.error {
                 Label("Comments could not be loaded: \(ErrorText.describe(error))", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.caution)
                     .lineLimit(1)
                 Button("Try again") { Task { await store.loadThreads() } }
                     .buttonStyle(.link)
             }
             Spacer()
-            if !store.pending.isEmpty {
-                Text("\(store.pending.count) pending")
-                    .foregroundStyle(.orange)
-                    .help("Comments that will be sent with your review")
-            }
-            Button("Finish review...") { isFinishing = true }
-                .buttonStyle(.borderedProminent)
         }
         .font(.callout)
         .padding(.horizontal, 12)
@@ -80,24 +77,40 @@ struct ChangedFilesView: View {
         HSplitView {
             List(files, selection: Binding(get: { selected ?? files.first?.id }, set: { selected = $0 })) { file in
                 HStack(spacing: 6) {
-                    Text(file.file.filename)
+                    // The name is what is looked for, so it stays whole; the folder gives way.
+                    let path = file.file.filename as NSString
+                    Text(path.lastPathComponent)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    Text(path.deletingLastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.head)
-                        .help(file.file.filename)
                     Spacer(minLength: 4)
                     let open = review?.threadCount(in: file.id) ?? 0
                     if open > 0 {
                         Label("\(open)", systemImage: "bubble.left")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .layoutPriority(2)
                             .help("Unresolved threads")
                     }
-                    Text(verbatim: "+\(file.file.additions)").foregroundStyle(.green).font(.caption.monospacedDigit())
-                    Text(verbatim: "-\(file.file.deletions)").foregroundStyle(.red).font(.caption.monospacedDigit())
+                    // The numbers never wrap or give way; the name is cut in the middle when the list is narrow.
+                    Group {
+                        Text(verbatim: "+\(file.file.additions)").foregroundStyle(Color.added)
+                        Text(verbatim: "-\(file.file.deletions)").foregroundStyle(Color.removed)
+                    }
+                    .font(.caption.monospacedDigit())
+                    .fixedSize()
+                    .layoutPriority(2)
                 }
+                .help(file.file.filename)
                 .tag(file.id)
             }
-            .frame(minWidth: 300, idealWidth: 340, maxWidth: 520)
+            .frame(minWidth: 240, idealWidth: 320, maxWidth: 520)
             Group {
                 if let file = files.first(where: { $0.id == selected }) ?? files.first {
                     DiffView(file: file, store: review)
@@ -169,7 +182,7 @@ struct DiffView: View {
             Spacer()
             Text(file.file.status.capitalized).font(.caption).foregroundStyle(.secondary)
             if let url = file.file.blobUrl {
-                Button("Open on GitHub", systemImage: "safari") { openURL(url) }
+                Button("Open on GitHub", systemImage: "arrow.up.right.square") { openURL(url) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help("Open this file on GitHub")
@@ -188,7 +201,7 @@ struct DiffView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(threads) { ThreadView(thread: $0, store: store) }
                 ForEach(pending) { comment in
-                    CommentCard(author: nil, action: "pending, sent with your review", date: nil, text: comment.body, tint: .orange) {
+                    CommentCard(author: nil, action: "pending, sent with your review", date: nil, text: comment.body, tint: .caution) {
                         Button("Delete", role: .destructive) { store.removePending(comment.id) }
                             .buttonStyle(.link)
                     }
@@ -203,7 +216,7 @@ struct DiffView: View {
                     }
                 }
             }
-            .padding(.leading, 100)
+            .padding(.leading, DiffLineRow.gutter)
             .padding(.trailing, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: 900, alignment: .leading)
@@ -220,42 +233,61 @@ struct DiffLineRow: View {
 
     @ViewState private var isHovered = false
 
+    /// Both line numbers and the marker column: where the code starts, and where a thread under a line starts.
+    static let gutter: CGFloat = numberWidth * 2 + markerWidth
+    private static let numberWidth: CGFloat = 44
+    private static let markerWidth: CGFloat = 22
+
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             number(line.oldNumber)
             number(line.newNumber)
-            Text(verbatim: marker)
-                .frame(width: 18)
-                .foregroundStyle(.secondary)
-            Group {
-                if let text { Text(text) } else { Text(verbatim: line.text) }
+            ZStack {
+                Text(verbatim: marker)
+                    .foregroundStyle(.secondary)
+                    .opacity(canComment && isHovered ? 0 : 1)
+                if canComment {
+                    // In the marker column, so it never covers a line number.
+                    Button("Comment on this line", systemImage: "plus.bubble.fill", action: comment)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.tint)
+                        .help("Comment on this line")
+                        // Shown on hover only, but always there, so VoiceOver and keyboard users can reach it.
+                        .opacity(isHovered ? 1 : 0.001)
+                }
             }
-            .foregroundStyle(line.kind == .hunk ? .secondary : .primary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: Self.markerWidth)
+            // The indentation is its own column, so a wrapped line continues under its code
+            // instead of at the margin, where it would read as a line of its own.
+            if line.kind != .hunk, line.indentation > 0 {
+                Text(verbatim: String(line.text.prefix(line.indentation)))
+                    .fixedSize()
+            }
+            code
+                .foregroundStyle(line.kind == .hunk ? .secondary : .primary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(settings.codeFont.font)
         .padding(.vertical, 1)
         .background(background)
-        .overlay(alignment: .topLeading) {
-            if canComment {
-                Button("Comment on this line", systemImage: "plus.bubble.fill", action: comment)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.tint)
-                    .padding(.leading, 2)
-                    .help("Comment on this line")
-                    // Shown on hover only, but always there, so VoiceOver and keyboard users can reach it.
-                    .opacity(isHovered ? 1 : 0.001)
-            }
-        }
         .onHover { isHovered = $0 }
+    }
+
+    /// The line without its indentation, which has a column of its own.
+    private var code: Text {
+        let skipped = line.kind == .hunk ? 0 : line.indentation
+        guard let text else { return Text(verbatim: String(line.text.dropFirst(skipped))) }
+        // The colours were computed for the whole line, so the same number of characters is cut from it.
+        guard skipped > 0, text.characters.count >= skipped else { return Text(text) }
+        return Text(AttributedString(text[text.index(text.startIndex, offsetByCharacters: skipped)...]))
     }
 
     private func number(_ value: Int?) -> some View {
         Text(verbatim: value.map(String.init) ?? "")
-            .frame(width: 44, alignment: .trailing)
-            .foregroundStyle(.tertiary)
+            .frame(width: Self.numberWidth, alignment: .trailing)
+            .foregroundStyle(.secondary)
     }
 
     private var marker: String {
@@ -290,10 +322,10 @@ struct ThreadView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if thread.isResolved {
-                    Label("Resolved", systemImage: "checkmark.circle").foregroundStyle(.green)
+                    Label("Resolved", systemImage: "checkmark.circle").foregroundStyle(Color.added)
                 }
                 if thread.isOutdated {
-                    Label("Outdated", systemImage: "clock.arrow.circlepath").foregroundStyle(.orange)
+                    Label("Outdated", systemImage: "clock.arrow.circlepath").foregroundStyle(Color.caution)
                         .help("The code under this thread has changed since it was written")
                 }
                 if !expanded {
@@ -353,15 +385,8 @@ struct CommentComposer: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            TextEditor(text: $text)
-                .font(.body)
-                .frame(minHeight: 70, maxHeight: 160)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .background(.background, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            BorderedTextEditor(text: $text, label: prompt, minHeight: 70, maxHeight: 160)
                 .focused($isFocused)
-                .accessibilityLabel(Text(prompt))
             HStack {
                 Text(prompt).font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -374,11 +399,14 @@ struct CommentComposer: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Command-Return")
                 .disabled(isBusy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .controlSize(.small)
         }
         .onAppear { isFocused = true }
+        .onExitCommand(perform: cancel)
     }
 }
 
@@ -396,11 +424,7 @@ struct ReviewSheet: View {
         let problem = ReviewRules.problem(event: event, body: summary, pendingCount: store.pending.count)
         VStack(alignment: .leading, spacing: 12) {
             Text("Finish your review").font(.headline)
-            TextEditor(text: $summary)
-                .font(.body)
-                .frame(minHeight: 120)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-                .accessibilityLabel("Summary")
+            BorderedTextEditor(text: $summary, label: "Summary", minHeight: 120)
             Picker("Verdict", selection: $event) {
                 Text("Comment: feedback without a verdict").tag(ReviewEvent.comment)
                 Text("Approve: the changes can be merged").tag(ReviewEvent.approve)
@@ -420,7 +444,8 @@ struct ReviewSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Submit review") {
+                // The button says what is about to be sent, like the merge button does.
+                Button(event.buttonTitle) {
                     Task {
                         store.actionError = nil
                         guard await store.submit(event: event, body: summary, commitID: commitID) else { return }
@@ -429,11 +454,22 @@ struct ReviewSheet: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(problem != nil || store.isSending)
             }
         }
         .padding(20)
         .frame(width: 520)
         .onDisappear { store.actionError = nil }
+    }
+}
+
+extension ReviewEvent {
+    var buttonTitle: LocalizedStringKey {
+        switch self {
+        case .comment: "Send comments"
+        case .approve: "Approve"
+        case .requestChanges: "Request changes"
+        }
     }
 }

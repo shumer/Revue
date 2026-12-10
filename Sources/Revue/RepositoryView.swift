@@ -7,7 +7,8 @@ struct RepositoryView: View {
 
     @ViewState private var browser: RepositoryBrowser
     @ViewState private var tab = Tab.code
-    @Environment(\.openURL) private var openURL
+    /// Bumped by Reload, so the lists of the other tabs are read again.
+    @ViewState private var reloadSignal = 0
 
     private let repositoryList: RepositoryListStore
     private let client: GitHubClient
@@ -32,9 +33,11 @@ struct RepositoryView: View {
             case .code:
                 CodeTabView(browser: browser, client: client)
             case .commits:
-                CommitsView(browser: browser)
+                CommitsView(repository: browser.repository, ref: browser.ref, client: client)
+                    .id("\(browser.ref)#\(reloadSignal)")
             case .pullRequests:
                 RepositoryPullRequestsView(repository: browser.repository, client: client)
+                    .id(reloadSignal)
             }
         }
         .navigationTitle(browser.repository.name)
@@ -56,12 +59,12 @@ struct RepositoryView: View {
                 branchMenu
             }
             ToolbarItem {
-                Button("Open on GitHub", systemImage: "safari") {
-                    openURL(browser.webURL(for: tab == .code ? browser.selectedPath : nil))
+                ReloadButton {
+                    reloadSignal += 1
+                    if tab == .code { await browser.loadTree() }
                 }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Open on GitHub (Shift-Command-O)")
             }
+            ToolbarItem { OpenOnGitHubButton(url: browser.webURL(for: tab == .code ? browser.selectedPath : nil)) }
         }
         .tabShortcuts([Tab.code, .commits, .pullRequests], selection: $tab)
         .task { await browser.loadTree() }
@@ -93,6 +96,7 @@ struct RepositoryView: View {
 struct CodeTabView: View {
     let browser: RepositoryBrowser
     let client: GitHubClient
+    @ViewState private var filter = ""
 
     var body: some View {
         switch browser.tree {
@@ -115,10 +119,45 @@ struct CodeTabView: View {
 
     private func fileList(_ tree: RepositoryBrowser.Tree) -> some View {
         let selection = Binding<String?>(get: { browser.selectedPath }, set: { path in Task { await browser.select(path: path) } })
-        return List(tree.nodes, children: \.children, selection: selection) { node in
-            Label(node.name, systemImage: icon(for: node))
-                .lineLimit(1)
-                .listRowSeparator(.hidden)
+        let found = FileTree.files(matching: filter, in: tree.nodes)
+        return Group {
+            if filter.trimmingCharacters(in: .whitespaces).isEmpty {
+                List(tree.nodes, children: \.children, selection: selection) { node in
+                    Label {
+                        Text(node.name)
+                    } icon: {
+                        // Folders keep the accent; files are quiet, so the colour still marks something.
+                        Image(systemName: icon(for: node))
+                            .foregroundStyle(node.kind == .directory ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    }
+                    .lineLimit(1)
+                    .listRowSeparator(.hidden)
+                }
+            } else if found.isEmpty {
+                ContentUnavailableView("No file matches", systemImage: "doc.text.magnifyingglass")
+                    // Fills the pane like the lists do; on its own it is as tall as its text and the split view shrinks to it.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // A flat list while a name is typed: the tree is already here, nothing is asked of GitHub.
+                List(found, selection: selection) { node in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(node.name).lineLimit(1)
+                        Text((node.path as NSString).deletingLastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    .help(node.path)
+                    .listRowSeparator(.hidden)
+                }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            TextField("Filter files", text: $filter, prompt: Text("Filter files by name"))
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .padding(8)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if tree.isTruncated {
@@ -159,7 +198,8 @@ struct FileContentView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Picker("View", selection: $mode) {
-                        Text("Code").tag(Mode.code)
+                        // Not "Code": that is the name of the tab this is inside.
+                        Text("Source").tag(Mode.code)
                         // Blame is per line, so it exists only for text.
                         if isText { Text("Blame").tag(Mode.blame) }
                         Text("History").tag(Mode.history)
@@ -239,25 +279,20 @@ struct FileContentView: View {
     }
 }
 
+/// The commits of one branch, paged the same way as the history of a file.
 struct CommitsView: View {
-    let browser: RepositoryBrowser
+    @ViewState private var store: PagedStore<FileHistoryQuery, CommitSummary>
+    private let repository: String
+
+    init(repository: Repository, ref: String, client: GitHubClient) {
+        self.repository = repository.fullName
+        _store = ViewState(initialValue: PagedStore(repository: repository, query: FileHistoryQuery(ref: ref), client: client))
+    }
 
     var body: some View {
-        List {
-            ForEach(browser.commits) { CommitRow(commit: $0, repository: browser.repository.fullName) }
-            if let error = browser.commitsState.error {
-                ErrorStateView(error: error) { await browser.loadMoreCommits() }
-            } else if browser.commitsState.isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity)
-            } else if browser.hasMoreCommits {
-                Button("Load more") { Task { await browser.loadMoreCommits() } }
-                    .frame(maxWidth: .infinity)
-            }
+        PagedList(store: store, emptyText: "No commits on this branch.") { commit in
+            CommitRow(commit: commit, repository: repository)
         }
-        .task(id: browser.ref) {
-            if browser.commits.isEmpty { await browser.loadMoreCommits() }
-        }
+        .task { await store.reload() }
     }
 }

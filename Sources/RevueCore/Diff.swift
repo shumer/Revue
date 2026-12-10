@@ -27,6 +27,11 @@ public struct DiffLine: Equatable, Identifiable, Sendable {
     /// The line without its leading marker.
     public let text: String
 
+    /// How many characters of `text` are indentation. A wrapped line continues under its code, not under this.
+    public var indentation: Int {
+        text.prefix { $0 == " " || $0 == "\t" }.count
+    }
+
     /// Where GitHub attaches a comment on this line. A hunk header takes none.
     public var anchor: DiffAnchor? {
         switch kind {

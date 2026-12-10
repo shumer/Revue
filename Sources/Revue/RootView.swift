@@ -194,13 +194,18 @@ struct SidebarView: View {
     /// Called when the selected row is clicked again: back to the first screen of that item.
     let showRoot: () -> Void
     @Environment(UpdateStore.self) private var updates
+    @Environment(ReviewRequestWatcher.self) private var watcher
 
     var body: some View {
         List(selection: $selection) {
             Section("Work") {
-                ForEach([SidebarItem.reviewQueue, .myPullRequests], id: \.self) { item in
-                    row(item) { Label(item.title, systemImage: item.systemImage) }
+                row(.reviewQueue) {
+                    Label(SidebarItem.reviewQueue.title, systemImage: SidebarItem.reviewQueue.systemImage)
+                        // The number a reviewer opens the app for, from the look the watcher takes every few minutes.
+                        // Set on the label: on the row itself it leaves the row unselectable.
+                        .badge(waiting.map { Text($0.text) })
                 }
+                row(.myPullRequests) { Label(SidebarItem.myPullRequests.title, systemImage: SidebarItem.myPullRequests.systemImage) }
             }
             if !repositoryList.starred.isEmpty {
                 Section("Starred") {
@@ -244,6 +249,12 @@ struct SidebarView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
+    }
+
+    /// How many pull requests wait for the selected account. Nil before the first look and for an empty queue.
+    private var waiting: ReviewRequestWatcher.Waiting? {
+        guard let id = store.selectedID, let waiting = watcher.waiting[id], waiting.count > 0 else { return nil }
+        return waiting
     }
 
     /// A selectable row. The list reports only a change of selection, so a click on the row that is
@@ -381,7 +392,7 @@ struct StarButton: View {
             repositoryList.toggleStarOrBeep(repository)
         }
         .labelStyle(.iconOnly)
-        .foregroundStyle(isStarred ? Color.yellow : Color.secondary)
+        .foregroundStyle(isStarred ? Color.starred : Color.secondary)
         .help(isStarred ? "Remove from Starred" : "Add to Starred in the sidebar")
     }
 }
@@ -404,8 +415,19 @@ struct RepositoryRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
-                Text(repository.name)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(repository.name)
+                        .lineLimit(1)
+                    // A quiet mark after the name: in an organization where everything is private
+                    // a lock as the icon of every row tells nothing.
+                    if repository.isPrivate {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .help("Private")
+                            .accessibilityLabel("Private")
+                    }
+                }
                 if showsOwner {
                     Text(repository.owner.login)
                         .font(.caption)
@@ -414,7 +436,7 @@ struct RepositoryRow: View {
                 }
             }
         } icon: {
-            Image(systemName: repository.isPrivate ? "lock" : (repository.fork ? "arrow.triangle.branch" : "book.closed"))
+            Image(systemName: repository.fork ? "arrow.triangle.branch" : "book.closed")
         }
         .opacity(repository.archived ? 0.6 : 1)
     }

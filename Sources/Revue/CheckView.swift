@@ -3,7 +3,7 @@ import RevueCore
 import SwiftUI
 
 /// One check of a commit, inside the app: how it ended, the problems it points at, and for a GitHub
-/// Actions job its steps and its log. Read only.
+/// Actions job its steps and its log. A job can be started again and its run cancelled from the toolbar.
 struct CheckView: View {
     @ViewState private var store: CheckStore
     @ViewState private var isConfirmingCancel = false
@@ -26,10 +26,10 @@ struct CheckView: View {
                     header(run)
                     Divider()
                     if store.ref.isActionsJob {
-                        HStack(spacing: 0) {
-                            sidebar.frame(width: 320)
-                            Divider()
-                            log
+                        HSplitView {
+                            sidebar.frame(minWidth: 240, idealWidth: 320, maxWidth: 480)
+                            log.frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                                .layoutPriority(1)
                         }
                     } else {
                         report(run)
@@ -56,18 +56,8 @@ struct CheckView: View {
                         .help("Stop the workflow run this job belongs to")
                 }
             }
-            ToolbarItem {
-                Button("Reload", systemImage: "arrow.clockwise") { Task { await store.load() } }
-                    .keyboardShortcut("r")
-                    .help("Reload (Command-R)")
-            }
-            ToolbarItem {
-                Button("Open on GitHub", systemImage: "safari") {
-                    if let url = store.run.value?.htmlUrl { openURL(url) }
-                }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Open on GitHub (Shift-Command-O)")
-            }
+            ToolbarItem { ReloadButton { await store.load() } }
+            ToolbarItem { OpenOnGitHubButton(url: store.run.value?.htmlUrl) }
         }
         .confirmationDialog("Cancel this workflow run?", isPresented: $isConfirmingCancel) {
             Button("Cancel run", role: .destructive) { Task { await store.cancel() } }
@@ -93,8 +83,7 @@ struct CheckView: View {
                     Text("took \(duration)").foregroundStyle(.secondary)
                 }
                 if let started = run.startedAt {
-                    Text(started.formatted(.relative(presentation: .named))).foregroundStyle(.secondary)
-                        .help(started.formatted(date: .abbreviated, time: .shortened))
+                    RelativeDateText(date: started).foregroundStyle(.secondary)
                 }
             }
             .font(.callout)
@@ -112,10 +101,14 @@ struct CheckView: View {
             if !store.errors.isEmpty {
                 Section("Errors") {
                     ForEach(store.errors, id: \.self) { error in
-                        Label(error, systemImage: "xmark.octagon.fill")
-                            .foregroundStyle(.red)
-                            .font(.callout)
-                            .textSelection(.enabled)
+                        // Only the icon is red: a paragraph of red text is hard to read.
+                        Label {
+                            Text(error).lineLimit(6).textSelection(.enabled)
+                        } icon: {
+                            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                        }
+                        .font(.callout)
+                        .help(error)
                     }
                 }
             }

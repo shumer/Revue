@@ -44,6 +44,29 @@ public enum FileTree {
         return nodes(in: "")
     }
 
+    /// The files whose path contains every word of the text, case ignored. Those whose name matches come
+    /// before those that match only by a folder, and the list stops at `limit`.
+    public static func files(matching text: String, in nodes: [FileNode], limit: Int = 200) -> [FileNode] {
+        let words = text.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return [] }
+        var byName: [FileNode] = []
+        var byPath: [FileNode] = []
+        func visit(_ nodes: [FileNode]) {
+            for node in nodes {
+                if let children = node.children {
+                    visit(children)
+                } else if node.kind == .file {
+                    let path = node.path.lowercased()
+                    guard words.allSatisfy({ path.contains($0) }) else { continue }
+                    let name = node.name.lowercased()
+                    if words.allSatisfy({ name.contains($0) }) { byName.append(node) } else { byPath.append(node) }
+                }
+            }
+        }
+        visit(nodes)
+        return Array((byName + byPath).prefix(limit))
+    }
+
     public static func node(at path: String, in nodes: [FileNode]) -> FileNode? {
         for node in nodes {
             if node.path == path { return node }

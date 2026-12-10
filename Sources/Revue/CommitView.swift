@@ -5,7 +5,6 @@ import SwiftUI
 /// One commit: its message and the diff of every file it changed. Read-only.
 struct CommitView: View {
     @ViewState private var store: CommitStore
-    @Environment(\.openURL) private var openURL
 
     init(ref: CommitRef, client: GitHubClient) {
         _store = ViewState(initialValue: CommitStore(ref: ref, client: client))
@@ -29,13 +28,8 @@ struct CommitView: View {
         .navigationTitle(String(store.ref.sha.prefix(7)))
         .navigationSubtitle(store.ref.repository)
         .toolbar {
-            ToolbarItem {
-                Button("Open on GitHub", systemImage: "safari") {
-                    if let url = store.commit.value?.htmlUrl { openURL(url) }
-                }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Open on GitHub (Shift-Command-O)")
-            }
+            ToolbarItem { ReloadButton { await store.load() } }
+            ToolbarItem { OpenOnGitHubButton(url: store.commit.value?.htmlUrl) }
         }
         .task { await store.load() }
     }
@@ -58,7 +52,7 @@ struct CommitView: View {
                 AvatarView(url: commit.author?.avatarUrl, size: 18)
                 Text(commit.author?.login ?? commit.commit.author?.name ?? "Unknown")
                 if let date = commit.commit.author?.date {
-                    Text(date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                    RelativeDateText(date: date).foregroundStyle(.secondary)
                 }
                 Text(commit.sha)
                     .font(.callout.monospaced())
@@ -71,8 +65,8 @@ struct CommitView: View {
                     Text("Merge of \(commit.parents.count) commits").foregroundStyle(.secondary)
                 }
                 if let stats = commit.stats {
-                    Text(verbatim: "+\(stats.additions)").foregroundStyle(.green)
-                    Text(verbatim: "-\(stats.deletions)").foregroundStyle(.red)
+                    Text(verbatim: "+\(stats.additions)").foregroundStyle(Color.added)
+                    Text(verbatim: "-\(stats.deletions)").foregroundStyle(Color.removed)
                 }
                 Text(store.filesTruncated ? "First \(store.files.count) files" : "\(store.files.count) files")
                     .foregroundStyle(.secondary)

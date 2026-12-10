@@ -37,12 +37,12 @@ public enum BlameLayout {
     }
 }
 
-/// The history of one file or folder on one ref.
+/// The history of one ref: of one file or folder on it, or of everything when there is no path.
 public struct FileHistoryQuery: Equatable, Sendable {
     public let ref: String
-    public let path: String
+    public let path: String?
 
-    public init(ref: String, path: String) {
+    public init(ref: String, path: String? = nil) {
         self.ref = ref
         self.path = path
     }

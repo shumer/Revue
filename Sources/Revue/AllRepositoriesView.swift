@@ -25,6 +25,7 @@ struct AllRepositoriesView: View {
         .searchable(text: $search, prompt: "Search by name")
         .toolbar {
             ToolbarItem { scopePicker }
+            ToolbarItem { ReloadButton { await store.reload() } }
         }
         .task(id: search) {
             // Wait for a pause in typing: the search endpoint allows 30 requests a minute.
@@ -44,7 +45,7 @@ struct AllRepositoriesView: View {
             }
             Spacer()
             if let pushedAt = repository.pushedAt {
-                Text(pushedAt.formatted(.relative(presentation: .named)))
+                RelativeDateText(date: pushedAt)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -57,7 +58,9 @@ struct AllRepositoriesView: View {
     private var scopePicker: some View {
         Picker("Owner", selection: Binding(get: { store.query.scope.login }, set: { login in
             guard let scope = repositoryList.scopes.first(where: { $0.login == login }) else { return }
-            Task { await store.load(RepositoryQuery(scope: scope, name: search)) }
+            // The same choice as the owner menu of the sidebar, so the two never disagree.
+            // The screen is rebuilt for the new owner.
+            Task { await repositoryList.select(scope: scope) }
         })) {
             // The owner on screen may not be in the list yet while organizations are loading.
             if !repositoryList.scopes.contains(where: { $0.login == store.query.scope.login }) {

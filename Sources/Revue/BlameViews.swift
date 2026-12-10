@@ -40,14 +40,14 @@ struct BlameLineRow: View {
     let text: AttributedString?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            // Date and author; the commit title is in the tooltip and one click away.
             annotation
-                .frame(width: 300, alignment: .leading)
+                .frame(width: 190, alignment: .leading)
                 .padding(.horizontal, 8)
-            Divider()
             Text(verbatim: String(line.id))
                 .frame(width: 48, alignment: .trailing)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .padding(.trailing, 10)
             Group {
                 if let text { Text(text) } else { Text(verbatim: line.text) }
@@ -63,30 +63,32 @@ struct BlameLineRow: View {
         }
     }
 
+    /// Follows the code font, a few points smaller.
+    private var annotationFont: Font {
+        .system(size: max(11, CGFloat(settings.settings.codeFontSize) - 4))
+    }
+
     @ViewBuilder
     private var annotation: some View {
         if line.startsRange, let commit = line.commit {
             NavigationLink(value: Route.commit(CommitRef(repository: repository, sha: commit.oid))) {
                 HStack(spacing: 6) {
-                    Text(commit.committedDate.formatted(.dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits)))
+                    // "Sep 2015": a short date that cannot be read two ways.
+                    Text(commit.committedDate.formatted(.dateTime.month(.abbreviated).year()))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .fixedSize()
                     Text(commit.authorName)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 90, alignment: .leading)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Text(commit.messageHeadline)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .font(.system(size: 11))
+                .font(annotationFont)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("\(commit.messageHeadline)\n\(commit.authorName), \(commit.committedDate.formatted(date: .abbreviated, time: .shortened))\n\(String(commit.oid.prefix(7))). Click to open the commit.")
         } else {
-            Color.clear.frame(height: 1)
+            Text(verbatim: " ").font(annotationFont)
         }
     }
 }

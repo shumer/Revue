@@ -2,7 +2,7 @@ import Foundation
 import GitHubAPI
 import Observation
 
-/// Everything the "Code" and "Commits" tabs of one repository show.
+/// Everything the "Code" tab of one repository shows, and the branch the other tabs follow.
 @MainActor
 @Observable
 public final class RepositoryBrowser {
@@ -19,12 +19,8 @@ public final class RepositoryBrowser {
     public private(set) var file: Loadable<FileContent> = .idle
     /// Blame of the open file. Loaded when the blame view asks for it.
     public private(set) var blame: Loadable<[BlameLine]> = .idle
-    public private(set) var commits: [CommitSummary] = []
-    public private(set) var commitsState: Loadable<Void> = .idle
-    public private(set) var hasMoreCommits = false
 
     private let client: GitHubClient
-    private var commitsPage = 0
 
     public init(repository: Repository, client: GitHubClient) {
         self.repository = repository
@@ -64,9 +60,6 @@ public final class RepositoryBrowser {
     public func select(ref: String) async {
         guard ref != self.ref else { return }
         self.ref = ref
-        commits = []
-        commitsState = .idle
-        commitsPage = 0
         await loadTree()
     }
 
@@ -105,23 +98,6 @@ public final class RepositoryBrowser {
         } catch {
             guard path == selectedPath, ref == self.ref else { return }
             blame = .failed(error)
-        }
-    }
-
-    public func loadMoreCommits() async {
-        guard !commitsState.isLoading else { return }
-        let ref = ref
-        commitsState = .loading
-        do {
-            let page = try await client.commits(of: repository, ref: ref, page: commitsPage + 1)
-            guard ref == self.ref else { return }
-            commits += page.items
-            commitsPage += 1
-            hasMoreCommits = page.hasNext
-            commitsState = .loaded(())
-        } catch {
-            guard ref == self.ref else { return }
-            commitsState = .failed(error)
         }
     }
 

@@ -35,10 +35,12 @@ struct PullRequestActionsBar: View {
         FlowLayout(spacing: 8, lineSpacing: 6) {
             switch pullRequest.status {
             case .open, .draft:
-                Button("Merge...") { isMerging = true }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
-                    .help(pullRequest.status == .draft ? "A draft cannot be merged. Mark it ready on GitHub first." : "Choose how to merge")
+                // Prominent only when GitHub would take the merge; in a review queue it mostly would not.
+                if pullRequest.mergeableState == "clean" {
+                    mergeButton.buttonStyle(.borderedProminent)
+                } else {
+                    mergeButton
+                }
                 Button("Close pull request") { isConfirmingClose = true }
             case .closed:
                 Button("Reopen pull request") { Task { await store.setOpen(true) } }
@@ -71,25 +73,38 @@ struct PullRequestActionsBar: View {
         .refusalAlert(store.sender, isHeld: isMerging)
     }
 
+    private var mergeButton: some View {
+        Button("Merge...") { isMerging = true }
+            .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
+            .help(pullRequest.status == .draft ? "A draft cannot be merged. Mark it ready on GitHub first." : "Choose how to merge")
+    }
+
     @ViewBuilder
     private var reviewers: some View {
         Text("Reviewers:").foregroundStyle(.secondary)
+        // Where everyone stands: who gave a verdict, then who was asked and has not answered.
+        ForEach(store.verdicts) { verdict in
+            chip(verdict.reviewer) {
+                Image(systemName: verdict.approved ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .foregroundStyle(verdict.approved ? Color.added : Color.removed)
+            }
+            .help(verdict.approved ? "\(verdict.reviewer.login) approved" : "\(verdict.reviewer.login) requested changes")
+            .accessibilityLabel(verdict.approved ? "\(verdict.reviewer.login) approved" : "\(verdict.reviewer.login) requested changes")
+        }
         ForEach(pullRequest.requestedReviewers ?? [], id: \.login) { reviewer in
-            HStack(spacing: 4) {
-                AvatarView(url: reviewer.avatarUrl, size: 16)
-                Text(reviewer.login).lineLimit(1)
-                Button("Take back the review request from \(reviewer.login)", systemImage: "xmark") {
+            // Taking a request back tells the person, so it is a menu item that says so, not a small cross.
+            Menu {
+                Button("Take back the review request from \(reviewer.login)") {
                     Task { await store.setReviewRequested(false, login: reviewer.login) }
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Take back the review request")
+            } label: {
+                chip(reviewer) { Image(systemName: "clock").foregroundStyle(.secondary) }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.quaternary, in: Capsule())
-            // A login is shown whole; the row wraps instead of squeezing it.
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .fixedSize()
+            .help("\(reviewer.login) was asked for a review. Click to take the request back.")
         }
         Button("Request review...") { isChoosingReviewer = true }
             .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) {
@@ -98,6 +113,19 @@ struct PullRequestActionsBar: View {
                     isChoosingReviewer = false
                 }
             }
+    }
+
+    private func chip(_ person: Owner, @ViewBuilder mark: () -> some View) -> some View {
+        HStack(spacing: 4) {
+            AvatarView(url: person.avatarUrl, size: 16)
+            Text(person.login).lineLimit(1)
+            mark().font(.caption)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(.quaternary, in: Capsule())
+        // A login is shown whole; the row wraps instead of squeezing it.
+        .fixedSize()
     }
 }
 
@@ -183,7 +211,7 @@ struct MergeSheet: View {
             Text(chosen.explanation).font(.callout).foregroundStyle(.secondary)
             if pullRequest.mergeableState == "blocked" {
                 Label("GitHub reports this as blocked by a required review or check, and will likely refuse.", systemImage: "lock")
-                    .font(.callout).foregroundStyle(.orange)
+                    .font(.callout).foregroundStyle(Color.caution)
             }
             if let error = store.sender.error {
                 Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.red)
@@ -243,11 +271,7 @@ struct NewPullRequestSheet: View {
             }
             TextField("Title", text: $store.title)
                 .textFieldStyle(.roundedBorder)
-            TextEditor(text: $store.body)
-                .font(.body)
-                .frame(minHeight: 140)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-                .accessibilityLabel("Description")
+            BorderedTextEditor(text: $store.body, label: "Description", minHeight: 140)
             Toggle("Create as draft", isOn: $store.draft)
             if let error = store.sender.error {
                 Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.red)
@@ -266,6 +290,7 @@ struct NewPullRequestSheet: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(store.problem != nil || store.sender.isSending)
             }
         }
