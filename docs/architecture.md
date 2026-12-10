@@ -223,7 +223,9 @@ installed copies do not offer it. Run by hand, the workflow is a dry run that ke
 artifact.
 
 `scripts/release.sh` only publishes: it checks that the tree is clean, pushed and not yet tagged, and
-creates the release `v<VERSION>` for the pushed commit.
+creates the release `v<VERSION>` for the pushed commit, with `docs/releases/v<VERSION>.md` as its notes
+(it refuses to run without that file). Once the build is attached the workflow appends the "Installing"
+section, printed by `scripts/install-notes.sh` with the name of the attached file.
 
 The repository secrets it needs: `DEVELOPER_ID_P12` (the certificate with its key, base64),
 `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8` (the App Store Connect API key, base64), `NOTARY_KEY_ID` and

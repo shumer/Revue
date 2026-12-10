@@ -17,9 +17,10 @@ Xcode is needed only for the macro plugins of its toolchain, which a dependency 
 open build/Revue.app
 ```
 
-To publish a release that installed copies will offer as an update, raise the number in `VERSION`, commit,
-push and run `./scripts/release.sh`. It creates the GitHub release; the Release workflow builds, signs,
-notarises and attaches the app.
+To publish a release that installed copies will offer as an update, raise the number in `VERSION`, write
+what is in it into `docs/releases/v<VERSION>.md`, commit, push and run `./scripts/release.sh`. It creates the
+GitHub release with those notes; the Release workflow builds, signs, notarises and attaches the app, and
+adds how to install it to the notes.
 
 `build.sh` signs with a Developer ID from the Keychain when it finds one, otherwise ad hoc. With an ad hoc
 signature the Keychain asks for access to the stored tokens after every rebuild.

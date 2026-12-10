@@ -25,7 +25,8 @@ reviews pull requests and reads code in it every day.
 - **Interface language:** English only (decided 2026-12-10). No localization.
 - **Releases:** `scripts/release.sh` publishes the GitHub release `v<VERSION>`; the Release workflow
   (`.github/workflows/release.yml`, image `xcode-27`) tests, builds, signs with the Developer ID, notarises
-  and attaches the app. The app updates itself from these releases. The signing secrets are set by the
+  and attaches the app. The notes of a release are written by hand into `docs/releases/v<VERSION>.md` (what is
+  in it, for the person who uses the app); the workflow adds how to install it. The app updates itself from these releases. The signing secrets are set by the
   owner only.
 - **Stack:** Swift 6 (strict concurrency), SwiftUI with AppKit where SwiftUI is too slow, Swift Package
   Manager, Swift Testing. macOS 27 only. Two dependencies, pinned exactly: Highlightr (syntax highlighting) and MarkdownUI
