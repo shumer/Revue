@@ -17,10 +17,8 @@ Needs macOS 27. Download \`$asset\` below, unzip it, drag \`Revue.app\` into App
 Or in a terminal, once the download is in your Downloads folder:
 
 \`\`\`
-pkill -f "Revue.app/Contents/MacOS/Revue"; ditto -x -k ~/Downloads/$asset /Applications && open /Applications/Revue.app
+ditto -x -k ~/Downloads/$asset /Applications && open /Applications/Revue.app
 \`\`\`
-
-The first command quits a copy that is already running, which matters when this replaces an older one.
 
 On the first start add an account in Settings with a personal access token; it is kept in the Keychain. From here on the app updates itself: it looks for a newer release and offers to install it.
 NOTES
