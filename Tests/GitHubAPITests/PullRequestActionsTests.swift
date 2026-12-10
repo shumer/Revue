@@ -39,6 +39,19 @@ struct PullRequestActionsTests {
         }
     }
 
+    @Test func commentsOnTheConversationAndCarriesARefusal() async throws {
+        let comment = #"{"id": 5, "user": {"login": "octo"}, "body": "Looks good", "created_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/c/5"}"#
+        let transport = StubTransport(sequences: ["/repos/octo/revue/issues/7/comments": [
+            .init(status: 201, body: comment), .init(status: 403, body: #"{"message": "Resource not accessible by personal access token"}"#)
+        ]])
+        let client = GitHubClient(token: "t", transport: transport)
+        let created = try await client.comment(on: ref, body: "Looks good")
+        #expect(created.id == 5 && created.body == "Looks good")
+        #expect(transport.requests.last?.httpMethod == "POST")
+        #expect(try sent(transport.requests.last)["body"] as? String == "Looks good")
+        await #expect(throws: GitHubError.self) { try await client.comment(on: ref, body: "Again") }
+    }
+
     @Test func closesAndReopensWithPatch() async throws {
         let transport = StubTransport(replies: ["/repos/octo/revue/pulls/7": .init(body: pullJSON)])
         let client = GitHubClient(token: "t", transport: transport)

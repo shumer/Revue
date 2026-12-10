@@ -136,6 +136,10 @@ Opens from any pull request list and takes the whole right side, with Back to re
   restored, the base branch changed, a review dismissed. Other kinds of events are left out.
   The whole conversation is loaded, up to 500 comments, 500 reviews, 500 events and the 250 commits GitHub
   lists; a longer one says at its end that the rest is on GitHub.
+- **Add a comment**, at the end of the conversation: a comment on the pull request as a whole, not tied to
+  a line. It is sent at once with the **Comment** button or Command-Return and appears in the conversation;
+  everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
+  stays in the field. Editing and deleting a comment are not built.
 - **Checks**, under the conversation: a card for the checks of the latest commit (GitHub Actions jobs,
   checks of other apps and commit statuses). Its head says the verdict, "Some checks failed" or "All checks
   passed", and how many ended how, "1 failed, 2 running, 5 passed"; a click on it shows or hides the list,

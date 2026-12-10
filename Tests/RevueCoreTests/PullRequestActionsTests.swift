@@ -44,6 +44,33 @@ struct PullRequestActionsStoreTests {
         #expect(store.pullRequest.value?.status == .closed && store.sender.isSending == false)
     }
 
+    @Test func aCommentIsSentTrimmedShownAndARefusalKeepsTheReason() async {
+        let comment = #"{"id": 5, "user": {"login": "octo"}, "body": "Looks good", "created_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/c/5"}"#
+        // The same path takes the new comment and lists the conversation: sent, listed, refused.
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/issues/7/comments": [.init(status: 201, body: comment), .init(body: "[\(comment)]"),
+                                                    .init(status: 403, body: #"{"message": "Forbidden"}"#)],
+            "/repos/octo/revue/pulls/7/reviews": [empty],
+            "/repos/octo/revue/pulls/7/commits": [empty],
+            "/repos/octo/revue/issues/7/events": [empty]
+        ])
+        let store = PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+
+        // Nothing but spaces is not a comment, and nothing is asked of GitHub.
+        #expect(await store.comment("  \n ") == false)
+        #expect(transport.requests.isEmpty)
+
+        #expect(await store.comment("  Looks good\n"))
+        let sent = transport.requests.first { $0.httpMethod == "POST" }?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+        #expect(sent == ["body": "Looks good"])
+        #expect(store.timeline.value?.map(\.id) == ["comment-5"])
+
+        #expect(await store.comment("Again") == false)
+        #expect(store.sender.error as? GitHubError == .http(status: 403, message: "Forbidden"))
+        // What was on screen stays.
+        #expect(store.timeline.value?.map(\.id) == ["comment-5"])
+    }
+
     @Test func mergeSendsTheCommitOnScreenAndReportsRefusal() async throws {
         let (store, transport) = store([
             "/repos/octo/revue/pulls/7": [.init(body: pullJSON()), .init(body: pullJSON(state: "closed", merged: true))],

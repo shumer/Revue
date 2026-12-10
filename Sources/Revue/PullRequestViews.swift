@@ -365,6 +365,15 @@ struct PullRequestView: View {
                 }
                 ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
                     .id(Self.checksAnchor)
+                // A comment on the pull request as a whole; comments on lines are written in the diff.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Add a comment").font(.headline)
+                    CommentComposer(prompt: "Sent at once to the conversation. Markdown works.", action: "Comment",
+                                    submit: { await store.comment($0) }, cancel: nil)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardStyle()
             }
     }
 

@@ -339,6 +339,15 @@ public final class PullRequestStore {
         mergeSettings = try? await client.mergeSettings(of: ref.repository)
     }
 
+    /// Adds a comment to the conversation. False when the text is empty or GitHub refused; the reason is in `sender`.
+    public func comment(_ text: String) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        guard await sender.run({ try await self.client.comment(on: self.ref, body: body) }) != nil else { return false }
+        await loadTimeline()
+        return true
+    }
+
     public func setOpen(_ open: Bool) async {
         if let updated = await sender.run({ try await self.client.setOpen(open, pullRequest: self.ref) }) {
             pullRequest = .loaded(updated)

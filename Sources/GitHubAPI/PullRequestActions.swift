@@ -59,6 +59,12 @@ extension GitHubClient {
         try await send(.post, "repos/\(repository)/pulls", body: new)
     }
 
+    /// Adds a comment to the conversation of a pull request, not tied to a line. Everyone subscribed is notified.
+    public func comment(on ref: PullRequestRef, body: String) async throws -> IssueComment {
+        struct Payload: Encodable { let body: String }
+        return try await send(.post, "repos/\(ref.repository)/issues/\(ref.number)/comments", body: Payload(body: body))
+    }
+
     /// Closes or reopens a pull request and returns it as GitHub now has it.
     public func setOpen(_ open: Bool, pullRequest ref: PullRequestRef) async throws -> PullRequest {
         struct Payload: Encodable { let state: String }

@@ -377,7 +377,9 @@ struct CommentComposer: View {
     let action: LocalizedStringKey
     /// Returns false when the text was not accepted, so it stays in the field.
     let submit: (String) async -> Bool
-    let cancel: () -> Void
+    /// Nil for a field that is always there, like the one under a conversation: it has no Cancel
+    /// and does not take the keyboard when it appears.
+    let cancel: (() -> Void)?
 
     @ViewState private var text = ""
     @ViewState private var isBusy = false
@@ -390,7 +392,7 @@ struct CommentComposer: View {
             HStack {
                 Text(prompt).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel", action: cancel)
+                if let cancel { Button("Cancel", action: cancel) }
                 Button(action) {
                     isBusy = true
                     Task {
@@ -405,7 +407,7 @@ struct CommentComposer: View {
             }
             .controlSize(.small)
         }
-        .onAppear { isFocused = true }
+        .onAppear { if cancel != nil { isFocused = true } }
         .onExitCommand(perform: cancel)
     }
 }
