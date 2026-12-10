@@ -61,15 +61,31 @@ Opens from any pull request list and takes the whole right side, with Back to re
   and change requests are marked. A review that only carries inline comments is not shown here; it belongs
   to the diff. The first 30 comments and 30 reviews are loaded.
 - **Commits**: the commits of the pull request (first 30), each with a link to GitHub.
+- **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
+  diff of the selected one, with line numbers on both sides and syntax highlighting. A file GitHub sends
+  no diff for (binary, only renamed, too large) says so. The first 1000 files are loaded.
 - **Toolbar**: reload, open on GitHub.
+
+### Review
+
+- Hover a line of the diff and press the comment button to write a comment on it. The comment is kept as
+  **pending**: nothing is sent yet, and it can be deleted. Pending comments live only while the pull request
+  is open on screen; leaving the pull request or quitting drops them.
+- **Finish review...** opens the last step: a summary, the verdict (Comment, Approve, Request changes) and
+  **Submit review**, which sends the summary and every pending comment in one request. Request changes
+  needs a summary; Comment needs a summary or at least one pending comment. If GitHub refuses (for example
+  approving your own pull request), its reason is shown and nothing is lost.
+- Existing threads are shown under their line. A thread can be replied to (sent at once) and resolved or
+  reopened. Resolved threads start folded. Threads whose line is no longer in the diff are listed under the
+  file.
+- A comment can be attached to one line. Multi-line comments and suggestions are not built.
 
 Descriptions and comments are shown as plain Markdown source for now. A renderer is waiting for Xcode on the
 build machine (see architecture.md).
 
 ## Not built yet
 
-Planned for version 1: the diff with inline comments, review (approve, request changes, comment), creating,
-closing and merging pull requests, rendered Markdown.
+Planned for version 1: creating, closing and merging pull requests, reviewers, rendered Markdown.
 
 Not planned for version 1: issues, notifications, CI and Actions, editing files, local clones, DevDeck
 integration (only the `revue://` URL scheme is registered).

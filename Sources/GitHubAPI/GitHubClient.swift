@@ -30,6 +30,8 @@ public enum GitHubError: Error, Equatable, Sendable {
     case ssoRequired(authorizationURL: URL?)
     case rateLimited(resetAt: Date?)
     case http(status: Int, message: String?)
+    /// GraphQL answers 200 and reports the failure in the body.
+    case graphQL(message: String)
 }
 
 /// Response headers with case-insensitive lookup.
@@ -136,14 +138,51 @@ public struct GitHubClient: Sendable {
         try await perform(path, query: query, accept: accept).0
     }
 
-    private func perform(_ path: String, query: [URLQueryItem], accept: String) async throws -> (Data, ResponseHeaders) {
-        var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)
+    /// Sends a change to GitHub and decodes the answer. Never cached, never repeated.
+    public func post<Body: Encodable & Sendable, Value: Decodable & Sendable>(
+        _ path: String,
+        body: Body,
+        as type: Value.Type = Value.self
+    ) async throws -> Value {
+        let (data, _) = try await perform(path, query: [], accept: "application/vnd.github+json", body: try Self.encoder.encode(body))
+        return try Self.decoder.decode(Value.self, from: data)
+    }
+
+    /// Runs a GraphQL query or mutation. Used only where REST has no equivalent (review threads).
+    public func graphQL<Variables: Encodable & Sendable, Value: Decodable & Sendable>(
+        _ query: String,
+        variables: Variables,
+        as type: Value.Type = Value.self
+    ) async throws -> Value {
+        // Variable names are part of the query, so they are sent as written, not in snake case.
+        let body = try JSONEncoder().encode(GraphQLRequest(query: query, variables: variables))
+        let (data, _) = try await perform("graphql", query: [], accept: "application/json", body: body, from: graphQLBaseURL)
+        let response = try Self.decoder.decode(GraphQLResponse<Value>.self, from: data)
+        if let failure = response.errors?.first { throw GitHubError.graphQL(message: failure.message) }
+        guard let value = response.data else { throw GitHubError.invalidResponse }
+        return value
+    }
+
+    /// GitHub Enterprise Server keeps REST under "/api/v3" and GraphQL under "/api/graphql".
+    var graphQLBaseURL: URL {
+        baseURL.lastPathComponent == "v3" ? baseURL.deletingLastPathComponent() : baseURL
+    }
+
+    private func perform(_ path: String, query: [URLQueryItem], accept: String, body: Data? = nil,
+                         from base: URL? = nil) async throws -> (Data, ResponseHeaders) {
+        var components = URLComponents(url: (base ?? baseURL).appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw GitHubError.invalidResponse }
 
         let cacheKey = ResponseCache.Key(url: url, accept: accept)
-        let cached = cache.entry(for: cacheKey)
+        // Only reads are conditional; a change must always reach GitHub.
+        let cached = body == nil ? cache.entry(for: cacheKey) : nil
         var request = URLRequest(url: url)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
@@ -157,7 +196,7 @@ public struct GitHubClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw Self.error(status: response.statusCode, headers: headers, body: data)
         }
-        if let etag = headers["ETag"] {
+        if body == nil, let etag = headers["ETag"] {
             cache.store(.init(etag: etag, data: data, headers: headers), for: cacheKey)
         }
         return (data, headers)
@@ -179,6 +218,12 @@ public struct GitHubClient: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .iso8601
         return decoder
+    }()
+
+    static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
     }()
 
     static func error(status: Int, headers: ResponseHeaders, body: Data) -> GitHubError {
@@ -216,4 +261,15 @@ enum SSOHeader: Equatable {
             return nil
         }
     }
+}
+
+private struct GraphQLRequest<Variables: Encodable>: Encodable {
+    let query: String
+    let variables: Variables
+}
+
+private struct GraphQLResponse<Value: Decodable>: Decodable {
+    struct Failure: Decodable { let message: String }
+    let data: Value?
+    let errors: [Failure]?
 }

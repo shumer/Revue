@@ -142,14 +142,16 @@ struct PullRequestQueueView: View {
 }
 
 struct PullRequestView: View {
-    private enum Tab: Hashable { case conversation, commits }
+    private enum Tab: Hashable { case conversation, commits, files }
 
     @ViewState private var store: PullRequestStore
+    @ViewState private var review: ReviewStore
     @ViewState private var tab = Tab.conversation
     @Environment(\.openURL) private var openURL
 
     init(ref: PullRequestRef, client: GitHubClient) {
         _store = ViewState(initialValue: PullRequestStore(ref: ref, client: client))
+        _review = ViewState(initialValue: ReviewStore(ref: ref, client: client))
     }
 
     var body: some View {
@@ -167,6 +169,7 @@ struct PullRequestView: View {
                     switch tab {
                     case .conversation: conversation(pullRequest)
                     case .commits: commits
+                    case .files: FilesChangedView(store: review, pullRequest: pullRequest) { await store.loadTimeline() }
                     }
                 }
             }
@@ -178,13 +181,20 @@ struct PullRequestView: View {
                 Picker("View", selection: $tab) {
                     Text("Conversation").tag(Tab.conversation)
                     Text("Commits").tag(Tab.commits)
+                    Text("Files changed").tag(Tab.files)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
             ToolbarItem {
-                Button("Reload", systemImage: "arrow.clockwise") { Task { await store.load() } }
-                    .help("Reload")
+                Button("Reload", systemImage: "arrow.clockwise") {
+                    Task {
+                        await store.load()
+                        // Pending comments stay; only what GitHub holds is fetched again.
+                        if review.files.value != nil { await review.load() }
+                    }
+                }
+                .help("Reload")
             }
             ToolbarItem {
                 Button("Open on GitHub", systemImage: "safari") {
@@ -306,23 +316,32 @@ extension TimelineEntry.Kind {
 }
 
 /// One entry of a conversation: who did what and when, then the text.
-struct CommentCard: View {
+struct CommentCard<Accessory: View>: View {
     let author: Owner?
     let action: LocalizedStringKey
-    let date: Date
+    /// Nil for something that was not sent yet.
+    let date: Date?
     let text: String
     let tint: Color?
+    @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                AvatarView(url: author?.avatarUrl, size: 22)
-                Text(author?.login ?? "ghost").fontWeight(.medium)
+                if let author {
+                    AvatarView(url: author.avatarUrl, size: 22)
+                    Text(author.login).fontWeight(.medium)
+                } else if date != nil {
+                    Text("ghost").fontWeight(.medium)
+                }
                 Text(action).foregroundStyle(tint ?? .secondary)
                 Spacer()
-                Text(date.formatted(.relative(presentation: .named)))
-                    .foregroundStyle(.secondary)
-                    .help(date.formatted(date: .abbreviated, time: .shortened))
+                if let date {
+                    Text(date.formatted(.relative(presentation: .named)))
+                        .foregroundStyle(.secondary)
+                        .help(date.formatted(date: .abbreviated, time: .shortened))
+                }
+                accessory()
             }
             .font(.callout)
             if !text.isEmpty {
@@ -333,5 +352,11 @@ struct CommentCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder((tint ?? .clear).opacity(0.5)))
+    }
+}
+
+extension CommentCard where Accessory == EmptyView {
+    init(author: Owner?, action: LocalizedStringKey, date: Date?, text: String, tint: Color?) {
+        self.init(author: author, action: action, date: date, text: text, tint: tint) { EmptyView() }
     }
 }

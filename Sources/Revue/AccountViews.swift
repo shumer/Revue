@@ -117,6 +117,11 @@ enum ErrorText {
             "GitHub says this does not exist. For a private repository that usually means the token has no access to it."
         case AccountStoreError.missingToken:
             "The token for this account is not in the Keychain. Add the account again."
+        case GitHubError.http(status: 422, let message):
+            // 422 is how GitHub refuses a review: approving your own pull request, a comment on a line outside the diff.
+            message.map { "GitHub refused this: \($0)" } ?? "GitHub refused this request."
+        case GitHubError.graphQL(let message):
+            "GitHub refused this: \(message)"
         case GitHubError.http(let status, let message):
             message.map { "GitHub answered \(status): \($0)" } ?? "GitHub answered \(status)."
         case GitHubError.invalidResponse:
