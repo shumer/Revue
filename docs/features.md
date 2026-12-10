@@ -25,6 +25,9 @@ What Revue does today. Updated in the same commit as the feature it describes.
 
 An account can see thousands of repositories, so the full list is never loaded into the sidebar.
 
+A click on the sidebar item that is already selected goes back to its first screen, from however deep a
+pull request or commit was opened. For a repository that is the Code tab with the file list.
+
 ## All repositories
 
 - The repositories of one owner, most recently pushed first, 30 per page, with a pager at the bottom.

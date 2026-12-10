@@ -34,6 +34,8 @@ struct RootView: View {
     @ViewState private var isAddingAccount = false
     /// What is pushed on top of the sidebar selection: a repository, a pull request.
     @ViewState private var path: [Route] = []
+    /// Bumped when the selected sidebar item is clicked again, so its screen returns to its starting state.
+    @ViewState private var homeSignal = 0
 
     var body: some View {
         Group {
@@ -41,7 +43,10 @@ struct RootView: View {
                 AddAccountView(isOnboarding: true)
             } else {
                 NavigationSplitView {
-                    SidebarView(repositoryList: repositoryList, selection: $selection, isAddingAccount: $isAddingAccount, reload: reload)
+                    SidebarView(repositoryList: repositoryList, selection: $selection, isAddingAccount: $isAddingAccount, reload: reload) {
+                        path = []
+                        homeSignal += 1
+                    }
                         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
                 } detail: {
                     NavigationStack(path: $path) {
@@ -94,7 +99,7 @@ struct RootView: View {
         switch selection {
         case .repository(let repository):
             if let client {
-                RepositoryView(repository: repository, client: client, repositoryList: repositoryList)
+                RepositoryView(repository: repository, client: client, repositoryList: repositoryList, homeSignal: homeSignal)
                     .id(repository.id)
             }
         case .allRepositories:
@@ -126,19 +131,20 @@ struct SidebarView: View {
     @Binding var selection: SidebarItem?
     @Binding var isAddingAccount: Bool
     let reload: () async -> Void
+    /// Called when the selected row is clicked again: back to the first screen of that item.
+    let showRoot: () -> Void
 
     var body: some View {
         List(selection: $selection) {
             Section("Work") {
                 ForEach([SidebarItem.reviewQueue, .myPullRequests], id: \.self) { item in
-                    Label(item.title, systemImage: item.systemImage)
+                    row(item) { Label(item.title, systemImage: item.systemImage) }
                 }
             }
             if !repositoryList.starred.isEmpty {
                 Section("Starred") {
                     ForEach(repositoryList.starred) { repository in
-                        RepositoryRow(repository: repository, showsOwner: true)
-                            .tag(SidebarItem.repository(repository))
+                        row(.repository(repository)) { RepositoryRow(repository: repository, showsOwner: true) }
                             .contextMenu { RepositoryMenu(repository: repository, repositoryList: repositoryList) }
                     }
                 }
@@ -147,8 +153,9 @@ struct SidebarView: View {
                 scopeMenu
                     .selectionDisabled()
                 recentRows
-                Label(SidebarItem.allRepositories.title, systemImage: SidebarItem.allRepositories.systemImage)
-                    .tag(SidebarItem.allRepositories)
+                row(.allRepositories) {
+                    Label(SidebarItem.allRepositories.title, systemImage: SidebarItem.allRepositories.systemImage)
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -156,6 +163,18 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
         }
+    }
+
+    /// A selectable row. The list reports only a change of selection, so a click on the row that is
+    /// already selected is caught here; without it there is no way back from a pushed screen except Back.
+    private func row(_ item: SidebarItem, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded {
+                if selection == item { showRoot() }
+            })
+            .tag(item)
     }
 
     @ViewBuilder
@@ -177,8 +196,7 @@ struct SidebarView: View {
         case .loaded(let repositories):
             // A starred repository already has its row above; two rows with one tag would both highlight.
             ForEach(repositories.filter { !repositoryList.isStarred($0) }) { repository in
-                RepositoryRow(repository: repository, showsOwner: false)
-                    .tag(SidebarItem.repository(repository))
+                row(.repository(repository)) { RepositoryRow(repository: repository, showsOwner: false) }
                     .contextMenu { RepositoryMenu(repository: repository, repositoryList: repositoryList) }
             }
             if repositories.isEmpty {

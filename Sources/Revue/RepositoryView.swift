@@ -11,14 +11,22 @@ struct RepositoryView: View {
 
     private let repositoryList: RepositoryListStore
     private let client: GitHubClient
+    /// Changes when the owner asks for the starting state of this screen: the Code tab.
+    private let homeSignal: Int
 
-    init(repository: Repository, client: GitHubClient, repositoryList: RepositoryListStore) {
+    init(repository: Repository, client: GitHubClient, repositoryList: RepositoryListStore, homeSignal: Int = 0) {
+        self.homeSignal = homeSignal
         self.repositoryList = repositoryList
         self.client = client
         _browser = ViewState(initialValue: RepositoryBrowser(repository: repository, client: client))
     }
 
     var body: some View {
+        content
+            .onChange(of: homeSignal) { tab = .code }
+    }
+
+    private var content: some View {
         Group {
             switch tab {
             case .code:
