@@ -113,6 +113,10 @@ enum ErrorText {
             "This token is not authorized for the organization's single sign-on."
         case GitHubError.rateLimited:
             "GitHub rate limit reached. Try again later."
+        case GitHubError.http(status: 404, _):
+            "GitHub says this does not exist. For a private repository that usually means the token has no access to it."
+        case AccountStoreError.missingToken:
+            "The token for this account is not in the Keychain. Add the account again."
         case GitHubError.http(let status, let message):
             message.map { "GitHub answered \(status): \($0)" } ?? "GitHub answered \(status)."
         case GitHubError.invalidResponse:
@@ -121,6 +125,22 @@ enum ErrorText {
             "Keychain refused the operation (code \(error.status))."
         default:
             error.localizedDescription
+        }
+    }
+}
+
+/// A failed load with a way to repeat it. Shared by every screen that fetches something.
+struct ErrorStateView: View {
+    let error: any Error
+    let retry: () async -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Could not load", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(ErrorText.describe(error))
+        } actions: {
+            Button("Try again") { Task { await retry() } }
         }
     }
 }

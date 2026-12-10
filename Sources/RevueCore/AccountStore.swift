@@ -20,39 +20,20 @@ public struct Account: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// Persists the account list and the current selection as a JSON file.
-public struct AccountArchive: Sendable {
-    public struct Snapshot: Codable, Equatable, Sendable {
-        public var accounts: [Account] = []
-        public var selectedID: UUID?
+public struct AccountSnapshot: Codable, Equatable, Sendable {
+    public var accounts: [Account] = []
+    public var selectedID: UUID?
 
-        public init(accounts: [Account] = [], selectedID: UUID? = nil) {
-            self.accounts = accounts
-            self.selectedID = selectedID
-        }
+    public init(accounts: [Account] = [], selectedID: UUID? = nil) {
+        self.accounts = accounts
+        self.selectedID = selectedID
     }
+}
 
-    private let fileURL: URL
+public typealias AccountArchive = JSONArchive<AccountSnapshot>
 
-    public init(fileURL: URL) {
-        self.fileURL = fileURL
-    }
-
-    public static var standard: AccountArchive {
-        AccountArchive(fileURL: URL.applicationSupportDirectory.appending(path: "Revue/accounts.json"))
-    }
-
-    public func load() throws -> Snapshot {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return Snapshot() }
-        return try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: fileURL))
-    }
-
-    public func save(_ snapshot: Snapshot) throws {
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(snapshot).write(to: fileURL, options: .atomic)
-    }
+extension JSONArchive where Value == AccountSnapshot {
+    public static var standard: AccountArchive { .inApplicationSupport("accounts.json") }
 }
 
 public enum AccountStoreError: Error, Equatable {
@@ -72,6 +53,8 @@ public final class AccountStore {
     private let archive: AccountArchive
     private let vault: any TokenVault
     private let makeClient: ClientFactory
+    /// One client per account, so its response cache survives between screens.
+    private var clients: [UUID: GitHubClient] = [:]
 
     public init(
         archive: AccountArchive = .standard,
@@ -82,7 +65,7 @@ public final class AccountStore {
         self.vault = vault
         self.makeClient = makeClient
         do {
-            let snapshot = try archive.load()
+            let snapshot = try archive.load() ?? AccountSnapshot()
             accounts = snapshot.accounts
             selectedID = snapshot.selectedID ?? snapshot.accounts.first?.id
         } catch {
@@ -110,6 +93,7 @@ public final class AccountStore {
         account.tokenKind = report.kind
 
         try vault.store(Self.normalized(token), for: account.id)
+        clients[account.id] = nil
         if let existing { accounts[existing] = account } else { accounts.append(account) }
         selectedID = account.id
         try persist()
@@ -118,6 +102,7 @@ public final class AccountStore {
 
     public func remove(_ id: UUID) throws {
         try vault.removeToken(for: id)
+        clients[id] = nil
         accounts.removeAll { $0.id == id }
         if selectedID == id { selectedID = accounts.first?.id }
         try persist()
@@ -130,8 +115,11 @@ public final class AccountStore {
     }
 
     public func client(for account: Account) throws -> GitHubClient {
+        if let client = clients[account.id] { return client }
         guard let token = try vault.token(for: account.id) else { throw AccountStoreError.missingToken }
-        return makeClient(account.apiBaseURL, token)
+        let client = makeClient(account.apiBaseURL, token)
+        clients[account.id] = client
+        return client
     }
 
     private func persist() throws {

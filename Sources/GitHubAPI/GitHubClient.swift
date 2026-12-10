@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Sends a prepared request and returns the raw body with the HTTP response.
 public protocol HTTPTransport: Sendable {
@@ -55,6 +56,42 @@ public struct GitHubResponse<Value: Sendable>: Sendable {
     public let headers: ResponseHeaders
 }
 
+public struct Page<Item: Sendable>: Sendable {
+    public let items: [Item]
+    public let hasNext: Bool
+    /// The number of pages, when GitHub reported it.
+    public let pageCount: Int?
+
+    public init(items: [Item], hasNext: Bool, pageCount: Int? = nil) {
+        self.items = items
+        self.hasNext = hasNext
+        self.pageCount = pageCount
+    }
+}
+
+/// Bodies kept in memory for conditional requests. One cache belongs to one client, so to one account.
+final class ResponseCache: Sendable {
+    struct Key: Hashable { let url: URL; let accept: String }
+    struct Entry { let etag: String; let data: Data; let headers: ResponseHeaders }
+
+    private static let entryLimit = 300
+    private static let bodyLimit = 2_000_000
+    private let entries = Mutex<[Key: Entry]>([:])
+
+    func entry(for key: Key) -> Entry? {
+        entries.withLock { $0[key] }
+    }
+
+    func store(_ entry: Entry, for key: Key) {
+        guard entry.data.count <= Self.bodyLimit else { return }
+        entries.withLock {
+            // The cache only saves requests, so dropping everything at the limit is safe.
+            if $0.count >= Self.entryLimit { $0.removeAll() }
+            $0[key] = entry
+        }
+    }
+}
+
 /// The single entry point for GitHub REST calls. Screens never build requests themselves.
 public struct GitHubClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://api.github.com")!
@@ -62,6 +99,7 @@ public struct GitHubClient: Sendable {
     public let baseURL: URL
     private let token: String
     private let transport: any HTTPTransport
+    private let cache = ResponseCache()
 
     public init(baseURL: URL = GitHubClient.defaultBaseURL, token: String, transport: any HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
@@ -74,22 +112,66 @@ public struct GitHubClient: Sendable {
         query: [URLQueryItem] = [],
         as type: Value.Type = Value.self
     ) async throws -> GitHubResponse<Value> {
+        let (data, headers) = try await perform(path, query: query, accept: "application/vnd.github+json")
+        return GitHubResponse(value: try Self.decoder.decode(Value.self, from: data), headers: headers)
+    }
+
+    /// One page of a list endpoint. Pages start at 1.
+    public func list<Item: Decodable & Sendable>(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        page: Int = 1,
+        perPage: Int = 100,
+        of type: Item.Type = Item.self
+    ) async throws -> Page<Item> {
+        let paging = [URLQueryItem(name: "per_page", value: String(perPage)), URLQueryItem(name: "page", value: String(page))]
+        let response: GitHubResponse<[Item]> = try await get(path, query: query + paging)
+        let link = response.headers["Link"]
+        // The last page carries no "last" link, so there the current page is the count.
+        return Page(items: response.value, hasNext: Self.hasNextPage(link), pageCount: Self.lastPage(link) ?? page)
+    }
+
+    /// The body as sent, for endpoints that return a file instead of JSON.
+    public func getData(_ path: String, query: [URLQueryItem] = [], accept: String) async throws -> Data {
+        try await perform(path, query: query, accept: accept).0
+    }
+
+    private func perform(_ path: String, query: [URLQueryItem], accept: String) async throws -> (Data, ResponseHeaders) {
         var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw GitHubError.invalidResponse }
 
+        let cacheKey = ResponseCache.Key(url: url, accept: accept)
+        let cached = cache.entry(for: cacheKey)
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("Revue", forHTTPHeaderField: "User-Agent")
+        if let cached { request.setValue(cached.etag, forHTTPHeaderField: "If-None-Match") }
 
         let (data, response) = try await transport.send(request)
         let headers = ResponseHeaders(response)
+        // A 304 does not count against the rate limit, so the stored body is reused.
+        if response.statusCode == 304, let cached { return (cached.data, cached.headers) }
         guard (200..<300).contains(response.statusCode) else {
             throw Self.error(status: response.statusCode, headers: headers, body: data)
         }
-        return GitHubResponse(value: try Self.decoder.decode(Value.self, from: data), headers: headers)
+        if let etag = headers["ETag"] {
+            cache.store(.init(etag: etag, data: data, headers: headers), for: cacheKey)
+        }
+        return (data, headers)
+    }
+
+    static func hasNextPage(_ linkHeader: String?) -> Bool {
+        linkHeader?.split(separator: ",").contains { $0.contains("rel=\"next\"") } ?? false
+    }
+
+    /// The page number of the rel="last" link.
+    static func lastPage(_ linkHeader: String?) -> Int? {
+        guard let last = linkHeader?.split(separator: ",").first(where: { $0.contains("rel=\"last\"") }),
+              let match = last.firstMatch(of: /[?&]page=(\d+)/) else { return nil }
+        return Int(match.1)
     }
 
     static let decoder: JSONDecoder = {

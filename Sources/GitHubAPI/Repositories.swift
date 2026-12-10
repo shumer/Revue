@@ -1,0 +1,168 @@
+import Foundation
+
+public struct Owner: Codable, Hashable, Sendable {
+    public let login: String
+    public let avatarUrl: URL?
+
+    public init(login: String, avatarUrl: URL? = nil) {
+        self.login = login
+        self.avatarUrl = avatarUrl
+    }
+}
+
+/// Whose repositories are listed: the user or one organization.
+public struct RepositoryScope: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable { case user, organization }
+
+    public let kind: Kind
+    public let login: String
+    public let avatarUrl: URL?
+
+    public init(kind: Kind, login: String, avatarUrl: URL? = nil) {
+        self.kind = kind
+        self.login = login
+        self.avatarUrl = avatarUrl
+    }
+}
+
+public struct Repository: Codable, Hashable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let fullName: String
+    public let owner: Owner
+    public let isPrivate: Bool
+    public let description: String?
+    public let defaultBranch: String
+    public let fork: Bool
+    public let archived: Bool
+    public let pushedAt: Date?
+    public let language: String?
+    public let htmlUrl: URL
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, fullName, owner, description, defaultBranch, fork, archived, pushedAt, language, htmlUrl
+        case isPrivate = "private"
+    }
+
+    public init(id: Int, name: String, fullName: String, owner: Owner, isPrivate: Bool = false, description: String? = nil,
+                defaultBranch: String = "main", fork: Bool = false, archived: Bool = false, pushedAt: Date? = nil,
+                language: String? = nil, htmlUrl: URL) {
+        self.id = id
+        self.name = name
+        self.fullName = fullName
+        self.owner = owner
+        self.isPrivate = isPrivate
+        self.description = description
+        self.defaultBranch = defaultBranch
+        self.fork = fork
+        self.archived = archived
+        self.pushedAt = pushedAt
+        self.language = language
+        self.htmlUrl = htmlUrl
+    }
+}
+
+public struct Branch: Codable, Hashable, Sendable {
+    public struct Head: Codable, Hashable, Sendable {
+        public let sha: String
+    }
+
+    public let name: String
+    public let commit: Head
+}
+
+public struct GitTree: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
+        public let path: String
+        /// "blob" for a file, "tree" for a directory, "commit" for a submodule.
+        public let type: String
+        public let sha: String
+        public let size: Int?
+
+        public init(path: String, type: String, sha: String = "", size: Int? = nil) {
+            self.path = path
+            self.type = type
+            self.sha = sha
+            self.size = size
+        }
+    }
+
+    public let sha: String
+    public let tree: [Entry]
+    /// True when the repository has more entries than GitHub returns in one answer.
+    public let truncated: Bool
+}
+
+public struct CommitSummary: Codable, Hashable, Identifiable, Sendable {
+    public struct Details: Codable, Hashable, Sendable {
+        public struct Signature: Codable, Hashable, Sendable {
+            public let name: String?
+            public let date: Date?
+        }
+
+        public let message: String
+        public let author: Signature?
+    }
+
+    public let sha: String
+    public let commit: Details
+    /// The GitHub user, when the commit email is linked to an account.
+    public let author: Owner?
+    public let htmlUrl: URL
+
+    public var id: String { sha }
+    public var title: String { commit.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
+}
+
+extension GitHubClient {
+    /// Organizations the user belongs to. Ones that need SSO authorization are left out by GitHub.
+    public func organizations(page: Int) async throws -> Page<Owner> {
+        try await list("user/orgs", page: page)
+    }
+
+    /// Repositories of one owner, most recently pushed first.
+    public func repositories(of scope: RepositoryScope, page: Int, perPage: Int = 30) async throws -> Page<Repository> {
+        let sort = URLQueryItem(name: "sort", value: "pushed")
+        switch scope.kind {
+        case .user:
+            return try await list("user/repos", query: [sort, URLQueryItem(name: "affiliation", value: "owner")], page: page, perPage: perPage)
+        case .organization:
+            return try await list("orgs/\(scope.login)/repos", query: [sort], page: page, perPage: perPage)
+        }
+    }
+
+    /// Repositories of one owner whose name contains the text. Runs on GitHub, so it works for thousands.
+    public func searchRepositories(in scope: RepositoryScope, name: String, page: Int, perPage: Int = 30) async throws -> Page<Repository> {
+        let qualifier = scope.kind == .user ? "user" : "org"
+        let query = [
+            URLQueryItem(name: "q", value: "\(name) in:name fork:true \(qualifier):\(scope.login)"),
+            URLQueryItem(name: "sort", value: "updated"),
+            URLQueryItem(name: "per_page", value: String(perPage)),
+            URLQueryItem(name: "page", value: String(page))
+        ]
+        struct Result: Decodable, Sendable { let totalCount: Int; let items: [Repository] }
+        let response: GitHubResponse<Result> = try await get("search/repositories", query: query)
+        // GitHub search never returns more than the first 1000 results.
+        let reachable = min(response.value.totalCount, 1000)
+        return Page(items: response.value.items, hasNext: Self.hasNextPage(response.headers["Link"]),
+                    pageCount: max(1, (reachable + perPage - 1) / perPage))
+    }
+
+    public func branches(of repository: Repository, page: Int) async throws -> Page<Branch> {
+        try await list("repos/\(repository.fullName)/branches", page: page)
+    }
+
+    /// The whole file tree of a branch, tag or commit in one call.
+    public func tree(of repository: Repository, ref: String) async throws -> GitTree {
+        try await get("repos/\(repository.fullName)/git/trees/\(ref)", query: [URLQueryItem(name: "recursive", value: "1")]).value
+    }
+
+    public func fileData(in repository: Repository, path: String, ref: String) async throws -> Data {
+        try await getData("repos/\(repository.fullName)/contents/\(path)", query: [URLQueryItem(name: "ref", value: ref)],
+                          accept: "application/vnd.github.raw+json")
+    }
+
+    public func commits(of repository: Repository, ref: String, page: Int) async throws -> Page<CommitSummary> {
+        try await list("repos/\(repository.fullName)/commits", query: [URLQueryItem(name: "sha", value: ref)], page: page, perPage: 50)
+    }
+}

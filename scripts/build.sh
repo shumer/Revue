@@ -10,6 +10,10 @@ rm -rf "$app_path"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/Revue" "$app_path/Contents/MacOS/Revue"
 cp Resources/Info.plist "$app_path/Contents/Info.plist"
+# Resource bundles of dependencies are looked up in Contents/Resources at run time.
+for bundle in "$bin_path"/*.bundle(N); do
+  ditto "$bundle" "$app_path/Contents/Resources/${bundle:t}"
+done
 # A stable Developer ID signature keeps Keychain access from prompting after every rebuild.
 if [[ -z "${CODE_SIGN_IDENTITY:-}" ]]; then
   CODE_SIGN_IDENTITY="$(security find-identity -v -p codesigning \

@@ -1,14 +1,19 @@
+import GitHubAPI
 import RevueCore
 import SwiftUI
 
 enum SidebarItem: Hashable {
     case reviewQueue
     case myPullRequests
+    case repository(Repository)
+    case allRepositories
 
     var title: LocalizedStringKey {
         switch self {
         case .reviewQueue: "Waiting for review"
         case .myPullRequests: "My pull requests"
+        case .repository: "Repository"
+        case .allRepositories: "All repositories"
         }
     }
 
@@ -16,12 +21,15 @@ enum SidebarItem: Hashable {
         switch self {
         case .reviewQueue: "eye"
         case .myPullRequests: "arrow.triangle.pull"
+        case .repository: "book.closed"
+        case .allRepositories: "square.grid.2x2"
         }
     }
 }
 
 struct RootView: View {
     @Environment(AccountStore.self) private var store
+    @ViewState private var repositoryList = RepositoryListStore()
     @ViewState private var selection: SidebarItem?
     @ViewState private var isAddingAccount = false
 
@@ -31,8 +39,8 @@ struct RootView: View {
                 AddAccountView(isOnboarding: true)
             } else {
                 NavigationSplitView {
-                    SidebarView(selection: $selection, isAddingAccount: $isAddingAccount)
-                        .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+                    SidebarView(repositoryList: repositoryList, selection: $selection, isAddingAccount: $isAddingAccount, reload: reload)
+                        .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
                 } detail: {
                     detail
                 }
@@ -41,23 +49,58 @@ struct RootView: View {
         .sheet(isPresented: $isAddingAccount) {
             AddAccountView(isOnboarding: false)
         }
+        .task(id: store.selectedID) {
+            selection = nil
+            await reload()
+        }
+    }
+
+    private func reload() async {
+        guard let account = store.selected else { return }
+        do {
+            await repositoryList.load(account: account, client: try store.client(for: account))
+        } catch {
+            repositoryList.fail(account: account, error: error)
+        }
+    }
+
+    /// Nil when the token is missing; the sidebar already shows that error.
+    private var client: GitHubClient? {
+        store.selected.flatMap { try? store.client(for: $0) }
     }
 
     @ViewBuilder
     private var detail: some View {
-        if let selection {
-            ContentUnavailableView(selection.title, systemImage: selection.systemImage,
-                                   description: Text("Pull request lists are not built yet."))
-        } else if let account = store.selected {
-            AccountOverviewView(account: account)
+        switch selection {
+        case .repository(let repository):
+            if let client {
+                RepositoryView(repository: repository, client: client, repositoryList: repositoryList)
+                    .id(repository.id)
+            }
+        case .allRepositories:
+            if let client, let scope = repositoryList.selectedScope {
+                AllRepositoriesView(scope: scope, client: client, repositoryList: repositoryList)
+                    .id(scope)
+            }
+        case .reviewQueue, .myPullRequests:
+            if let selection {
+                ContentUnavailableView(selection.title, systemImage: selection.systemImage,
+                                       description: Text("Pull request lists are not built yet."))
+            }
+        case nil:
+            if let account = store.selected {
+                AccountOverviewView(account: account)
+            }
         }
     }
 }
 
 struct SidebarView: View {
     @Environment(AccountStore.self) private var store
+    let repositoryList: RepositoryListStore
     @Binding var selection: SidebarItem?
     @Binding var isAddingAccount: Bool
+    let reload: () async -> Void
 
     var body: some View {
         List(selection: $selection) {
@@ -66,11 +109,21 @@ struct SidebarView: View {
                     Label(item.title, systemImage: item.systemImage)
                 }
             }
+            if !repositoryList.starred.isEmpty {
+                Section("Starred") {
+                    ForEach(repositoryList.starred) { repository in
+                        RepositoryRow(repository: repository, showsOwner: true)
+                            .tag(SidebarItem.repository(repository))
+                            .contextMenu { RepositoryMenu(repository: repository, repositoryList: repositoryList) }
+                    }
+                }
+            }
             Section("Repositories") {
-                Text("Repository list is not built yet.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                scopeMenu
                     .selectionDisabled()
+                recentRows
+                Label(SidebarItem.allRepositories.title, systemImage: SidebarItem.allRepositories.systemImage)
+                    .tag(SidebarItem.allRepositories)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -80,12 +133,75 @@ struct SidebarView: View {
         }
     }
 
+    @ViewBuilder
+    private var recentRows: some View {
+        switch repositoryList.recent {
+        case .idle, .loading:
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .selectionDisabled()
+        case .failed(let error):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(ErrorText.describe(error))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button("Try again") { Task { await reload() } }
+            }
+            .selectionDisabled()
+        case .loaded(let repositories):
+            // A starred repository already has its row above; two rows with one tag would both highlight.
+            ForEach(repositories.filter { !repositoryList.isStarred($0) }) { repository in
+                RepositoryRow(repository: repository, showsOwner: false)
+                    .tag(SidebarItem.repository(repository))
+                    .contextMenu { RepositoryMenu(repository: repository, repositoryList: repositoryList) }
+            }
+            if repositories.isEmpty {
+                Text("No repositories here.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .selectionDisabled()
+            }
+        }
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            ForEach(repositoryList.scopes, id: \.login) { scope in
+                Button {
+                    if selection == .allRepositories { selection = nil }
+                    Task { await repositoryList.select(scope: scope) }
+                } label: {
+                    if scope.login == repositoryList.selectedScope?.login {
+                        Label(scope.login, systemImage: "checkmark")
+                    } else {
+                        Text(scope.login)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: repositoryList.selectedScope?.kind == .organization ? "building.2" : "person")
+                Text(repositoryList.selectedScope?.login ?? "")
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help("Whose repositories to show: yours or an organization's. The ten most recently pushed are listed.")
+    }
+
     private var accountMenu: some View {
         Menu {
             ForEach(store.accounts) { account in
                 Button {
                     store.select(account.id)
-                    selection = nil
                 } label: {
                     if account.id == store.selectedID {
                         Label(account.login, systemImage: "checkmark")
@@ -95,6 +211,7 @@ struct SidebarView: View {
                 }
             }
             Divider()
+            Button("Reload") { Task { await reload() } }
             Button("Add account") { isAddingAccount = true }
             SettingsLink { Text("Manage accounts") }
         } label: {
@@ -113,5 +230,68 @@ struct SidebarView: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+    }
+}
+
+/// Context menu shared by every place a repository is listed.
+struct RepositoryMenu: View {
+    let repository: Repository
+    let repositoryList: RepositoryListStore
+
+    var body: some View {
+        Button(repositoryList.isStarred(repository) ? "Unstar" : "Star") {
+            repositoryList.toggleStarOrBeep(repository)
+        }
+        Link("Open on GitHub", destination: repository.htmlUrl)
+    }
+}
+
+/// Stars a repository for the "Starred" section of the sidebar. Kept in the app, not on GitHub.
+struct StarButton: View {
+    let repository: Repository
+    let repositoryList: RepositoryListStore
+
+    var body: some View {
+        let isStarred = repositoryList.isStarred(repository)
+        Button(isStarred ? "Unstar" : "Star", systemImage: isStarred ? "star.fill" : "star") {
+            repositoryList.toggleStarOrBeep(repository)
+        }
+        .labelStyle(.iconOnly)
+        .foregroundStyle(isStarred ? Color.yellow : Color.secondary)
+        .help(isStarred ? "Remove from Starred" : "Add to Starred in the sidebar")
+    }
+}
+
+extension RepositoryListStore {
+    func toggleStarOrBeep(_ repository: Repository) {
+        do {
+            try toggleStar(repository)
+        } catch {
+            // The star still applies for this session; only saving it failed.
+            NSSound.beep()
+        }
+    }
+}
+
+struct RepositoryRow: View {
+    let repository: Repository
+    let showsOwner: Bool
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(repository.name)
+                    .lineLimit(1)
+                if showsOwner {
+                    Text(repository.owner.login)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        } icon: {
+            Image(systemName: repository.isPrivate ? "lock" : (repository.fork ? "arrow.triangle.branch" : "book.closed"))
+        }
+        .opacity(repository.archived ? 0.6 : 1)
     }
 }
