@@ -103,11 +103,12 @@ public struct GitHubClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://api.github.com")!
 
     public let baseURL: URL
-    private let token: String
+    /// Nil for calls that need no account, such as the check for a newer release of this app.
+    private let token: String?
     private let transport: any HTTPTransport
     private let cache = ResponseCache()
 
-    public init(baseURL: URL = GitHubClient.defaultBaseURL, token: String, transport: any HTTPTransport = URLSessionTransport()) {
+    public init(baseURL: URL = GitHubClient.defaultBaseURL, token: String?, transport: any HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
         self.token = token
         self.transport = transport
@@ -199,7 +200,7 @@ public struct GitHubClient: Sendable {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("Revue", forHTTPHeaderField: "User-Agent")

@@ -122,12 +122,42 @@ Under the header. Every button names what it does, and GitHub's reason is shown 
   not in the list can be typed. Requesting notifies the person. Teams are not supported.
 - Marking a draft as ready, editing the title or description, and labels are not built.
 
-Descriptions and comments are shown as plain Markdown source for now. A renderer is waiting for Xcode on the
-build machine (see architecture.md).
+Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
+lists, tables, quotes, code blocks, links and images.
+
+## Settings
+
+The settings open from "Settings" at the bottom of the sidebar, from the account menu, or with Revue,
+Settings... (Command+comma). There are two tabs: General and Accounts.
+
+- **Theme**: System, Light or Dark, for every window.
+- **Code font**: the family and the size (9 to 24 points) used for files, diffs and blame. The list holds
+  the fixed-pitch fonts installed on the Mac; the default is the system monospaced font at 12 points.
+- **Notifications**: a system notification when a pull request starts waiting for your review. Every
+  account is checked every 5 minutes while Revue is running, and what was already seen is remembered
+  between launches, so a request that arrived while the app was closed is announced at the next start.
+  Requests already waiting when an account is first checked are not announced. Up to three new requests
+  get a notification each, more get one for all of them. A click opens the pull request (or the review
+  queue), switching the account when needed. Only the first page of each queue is watched.
+- **Updates**: see below.
+
+## Updates
+
+Revue updates itself from the releases of `shumer/Revue`.
+
+- It looks for a newer release 30 seconds after launch and every six hours, unless "Check for updates
+  automatically" is off. Revue, Check for Updates... and "Check now" in the settings look at once.
+- A newer release shows as "Version X is available" at the bottom of the sidebar and in the settings.
+  Nothing is downloaded or replaced until you click **Install and relaunch**.
+- The download is unpacked and checked before anything is touched: it has to be Revue at the promised
+  version, signed by the same developer as the running copy. The old copy goes to the Trash, the new one
+  takes its place and the app relaunches. A copy that runs from a read-only place is installed into
+  Applications instead.
+- A copy started without an app bundle (`swift run`) does not check and cannot install.
 
 ## Not built yet
 
-Planned for version 1: rendered Markdown, keyboard shortcuts, quick open.
+Planned for version 1: keyboard shortcuts, quick open.
 
-Not planned for version 1: issues, notifications, CI and Actions, editing files, local clones, DevDeck
-integration (only the `revue://` URL scheme is registered).
+Not planned for version 1: issues, the GitHub notification inbox, CI and Actions, editing files, local
+clones, DevDeck integration (only the `revue://` URL scheme is registered).

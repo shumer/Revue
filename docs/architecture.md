@@ -102,9 +102,9 @@ line-by-line code: it highlights the lines as one text and cuts the result back 
 The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
 a pull request, a commit); lists only emit `NavigationLink(value:)`.
 
-`MarkdownText` is the one view that shows Markdown. Today it shows the source as text. MarkdownUI was tried
-and does not build with the macOS 27 SDK under Command Line Tools (it uses `@State`, see CLAUDE.md), so the
-renderer waits for Xcode.
+`MarkdownText` is the one view that shows Markdown, and the only one that knows the renderer: MarkdownUI
+with its GitHub theme. MarkdownUI uses `@State`, so it builds only with Xcode installed and selected
+(see CLAUDE.md).
 
 `Loadable` is the shared idle, loading, loaded, failed state. `ErrorText` (in the app) is the one place that
 turns an error into text for the user.
@@ -116,8 +116,34 @@ turns an error into text for the user.
 | Tokens | Keychain, generic password, service `com.shumer.Revue.token`, one item per account id |
 | Accounts and the selected one | `~/Library/Application Support/Revue/accounts.json` |
 | Starred repositories and the last owner, per account | `~/Library/Application Support/Revue/preferences.json` |
+| Theme, code font, notifications and update check | `~/Library/Application Support/Revue/settings.json` |
+| Review requests already announced, per account | `~/Library/Application Support/Revue/review-requests.json` |
 
 JSON files go through `JSONArchive`. Nothing else is written to disk, and no file ever contains a token.
+
+## Background work
+
+`AppModel` (app) owns the stores that live as long as the app and starts two loops once, however many
+windows there are.
+
+- **Review requests.** `ReviewRequestWatcher` (core) reads the first page of the review queue of every
+  account through the same `PullRequestQuery` the sidebar queue uses, compares it with what it saw last
+  time and returns what is new. `ReviewRequests` decides the wording and how many banners there are.
+  `ReviewRequestNotifier` (app) is the only code that talks to `UserNotifications`; a click sets a target
+  that `RootView` shows.
+- **Updates.** `UpdateStore` (core) asks `GitHubClient.latestRelease` with an anonymous client (the
+  repository is public, and a token would tie the check to an account) and keeps the state the settings
+  and the sidebar show. `UpdateCheck` (core) holds every decision: which release counts, whether the
+  unpacked bundle is this app at the promised version, whether its signature matches the running copy
+  (`CodeIdentity`), where it goes and how the app comes back. `Updater` (app) only does: download, `ditto`,
+  Trash, move, relaunch. Sparkle was not used: it wants its framework and XPC services embedded by hand
+  without Xcode, and one zip per release needs none of what it adds.
+
+## Settings
+
+`SettingsStore` (core) keeps `AppSettings` and writes every change. The theme is applied through
+`NSApp.appearance`. `CodeFont` (app) is the one place that turns the settings into a font; the code view,
+the diff rows and the blame rows all take it from there.
 
 ## Code view
 
@@ -134,4 +160,16 @@ shows immediately and the colors arrive when ready.
 No Xcode project. `scripts/build.sh` runs `swift build -c release`, assembles `build/Revue.app` by hand
 (binary, `Info.plist`, resource bundles of dependencies into `Contents/Resources`) and signs it.
 
-Dependencies: Highlightr 2.3.0 (MIT), pinned exactly.
+The version is written once, in `VERSION`; `build.sh` stamps it into the bundle with the commit count as
+the build number. The icon is drawn by `scripts/make-icon.swift` into `Resources/AppIcon/Revue.iconset`,
+which is kept in the repository and turned into an icns by `build.sh`.
+
+`scripts/release.sh` publishes the pushed commit as the release `v<VERSION>`: tests, build, a check that
+the build carries the Developer ID, `Revue-<version>-<build>-macos.zip` made with `ditto`, and
+`gh release create`. Releases are made on the development machine for now: GitHub's hosted runners have no
+macOS 27 image, which the tests need, and the signing identity is in the local Keychain. The build is not
+notarised, so a copy downloaded with a browser is stopped by Gatekeeper; an update the app downloads
+itself carries no quarantine.
+
+Dependencies, pinned exactly: Highlightr 2.3.0 (MIT) and MarkdownUI 2.4.1 (MIT, in maintenance mode: its
+author continues the work in Textual, which is the place to look if it ever stops building).

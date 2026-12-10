@@ -34,6 +34,7 @@ struct BlameView: View {
 }
 
 struct BlameLineRow: View {
+    @Environment(SettingsStore.self) private var settings
     let line: BlameLine
     let repository: String
     let text: AttributedString?
@@ -54,7 +55,7 @@ struct BlameLineRow: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(settings.codeFont.font)
         .padding(.vertical, 1)
         .overlay(alignment: .top) {
             // A line between runs of lines from different commits.

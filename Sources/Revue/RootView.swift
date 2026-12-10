@@ -29,6 +29,7 @@ enum SidebarItem: Hashable {
 
 struct RootView: View {
     @Environment(AccountStore.self) private var store
+    @Environment(ReviewRequestNotifier.self) private var notifier
     @ViewState private var repositoryList = RepositoryListStore()
     @ViewState private var selection: SidebarItem?
     @ViewState private var isAddingAccount = false
@@ -62,8 +63,28 @@ struct RootView: View {
         .task(id: store.selectedID) {
             selection = nil
             await reload()
+            // The account was switched for a clicked notification; its target can be shown now.
+            showNotificationTarget()
         }
         .onChange(of: selection) { path = [] }
+        .onChange(of: notifier.opened, initial: true) { showNotificationTarget() }
+    }
+
+    /// Shows what a clicked notification points at. For another account it switches first and is
+    /// called again once that account has loaded.
+    private func showNotificationTarget() {
+        guard let target = notifier.opened else { return }
+        guard target.account == store.selectedID else {
+            // An account that was removed since the banner was posted has nothing to show.
+            if store.accounts.contains(where: { $0.id == target.account }) { store.select(target.account) } else { notifier.opened = nil }
+            return
+        }
+        notifier.opened = nil
+        if let ref = target.ref {
+            path = [.pullRequest(ref)]
+        } else {
+            selection = .reviewQueue
+        }
     }
 
     private func reload() async {
@@ -133,6 +154,7 @@ struct SidebarView: View {
     let reload: () async -> Void
     /// Called when the selected row is clicked again: back to the first screen of that item.
     let showRoot: () -> Void
+    @Environment(UpdateStore.self) private var updates
 
     var body: some View {
         List(selection: $selection) {
@@ -162,6 +184,26 @@ struct SidebarView: View {
             accountMenu
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // The settings are also in the application menu, but that is not where anyone looks first.
+            // An update is installed there too, with a click that names it.
+            SettingsLink {
+                Group {
+                    if let update = updates.available {
+                        Label("Version \(update.version.description) is available", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(.tint)
+                    } else {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
     }
 
@@ -256,7 +298,7 @@ struct SidebarView: View {
             Divider()
             Button("Reload") { Task { await reload() } }
             Button("Add account") { isAddingAccount = true }
-            SettingsLink { Text("Manage accounts") }
+            SettingsLink { Text("Settings...") }
         } label: {
             HStack(spacing: 8) {
                 AvatarView(url: store.selected?.avatarURL, size: 22)

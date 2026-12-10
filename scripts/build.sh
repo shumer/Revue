@@ -10,6 +10,13 @@ rm -rf "$app_path"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/Revue" "$app_path/Contents/MacOS/Revue"
 cp Resources/Info.plist "$app_path/Contents/Info.plist"
+# VERSION is the one place the version is written; the updater compares it with the release tag.
+# The build number is the commit count, so a later commit is always a later build.
+version="$(tr -d '[:space:]' < VERSION)"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" \
+  -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$app_path/Contents/Info.plist"
+# The iconset is drawn by scripts/make-icon.swift and kept in the repository.
+iconutil -c icns Resources/AppIcon/Revue.iconset -o "$app_path/Contents/Resources/Revue.icns"
 # Resource bundles of dependencies are looked up in Contents/Resources at run time.
 for bundle in "$bin_path"/*.bundle(N); do
   ditto "$bundle" "$app_path/Contents/Resources/${bundle:t}"

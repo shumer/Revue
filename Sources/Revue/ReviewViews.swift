@@ -212,6 +212,7 @@ struct DiffView: View {
 }
 
 struct DiffLineRow: View {
+    @Environment(SettingsStore.self) private var settings
     let line: DiffLine
     let text: AttributedString?
     let canComment: Bool
@@ -233,7 +234,7 @@ struct DiffLineRow: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(settings.codeFont.font)
         .padding(.vertical, 1)
         .background(background)
         .overlay(alignment: .topLeading) {

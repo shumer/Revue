@@ -1,12 +1,14 @@
+import MarkdownUI
 import SwiftUI
 
 /// Text written in Markdown on GitHub: descriptions, comments, reviews.
-/// Shown as plain text for now; a real renderer replaces the body of this one view.
+/// The only view that knows which renderer is used.
 struct MarkdownText: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        Markdown(text)
+            .markdownTheme(.gitHub.text { BackgroundColor(nil) })
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

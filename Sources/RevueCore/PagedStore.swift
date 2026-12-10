@@ -96,15 +96,20 @@ public enum PullRequestQuery: Equatable, Sendable {
     }
 }
 
+extension PullRequestQuery {
+    /// One page of this list. The only place that maps a query to its endpoint.
+    public func page(_ page: Int, client: GitHubClient) async throws -> Page<PullRequestSummary> {
+        switch self {
+        case .repository(let repository, let filter):
+            try await client.pullRequests(in: repository, filter: filter, page: page)
+        case .reviewRequested, .authored:
+            try await client.searchPullRequests(searchText ?? "", page: page)
+        }
+    }
+}
+
 extension PagedStore where Query == PullRequestQuery, Item == PullRequestSummary {
     public convenience init(query: PullRequestQuery, client: GitHubClient) {
-        self.init(query: query) { query, page in
-            switch query {
-            case .repository(let repository, let filter):
-                try await client.pullRequests(in: repository, filter: filter, page: page)
-            case .reviewRequested, .authored:
-                try await client.searchPullRequests(query.searchText ?? "", page: page)
-            }
-        }
+        self.init(query: query) { query, page in try await query.page(page, client: client) }
     }
 }

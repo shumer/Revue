@@ -8,13 +8,17 @@ What exists today is listed in [docs/features.md](docs/features.md).
 
 ## Build and run
 
-Requirements: macOS 27 and the Command Line Tools. Xcode is not needed.
+Requirements: macOS 27 and Xcode 27, installed and selected with `xcode-select`. There is no Xcode project;
+Xcode is needed only for the macro plugins of its toolchain, which a dependency uses.
 
 ```sh
 ./scripts/test.sh     # unit tests
 ./scripts/build.sh    # builds and signs build/Revue.app
 open build/Revue.app
 ```
+
+To publish a release that installed copies will offer as an update, raise the number in `VERSION`, commit,
+push and run `./scripts/release.sh`.
 
 `build.sh` signs with a Developer ID from the Keychain when it finds one, otherwise ad hoc. With an ad hoc
 signature the Keychain asks for access to the stored tokens after every rebuild.

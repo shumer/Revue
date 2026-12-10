@@ -138,6 +138,7 @@ struct CodeTabView: View {
 }
 
 struct FileContentView: View {
+    @Environment(SettingsStore.self) private var settings
     private enum Mode: Hashable { case code, blame, history }
 
     let browser: RepositoryBrowser
@@ -206,7 +207,7 @@ struct FileContentView: View {
         case .loaded(.text(let text)):
             // The reader pins the code view to the pane; on its own it grows with the longest line and gets clipped.
             GeometryReader { geometry in
-                CodeTextView(text: text, language: browser.selectedPath.flatMap(CodeLanguage.name(forPath:)))
+                CodeTextView(text: text, language: browser.selectedPath.flatMap(CodeLanguage.name(forPath:)), font: settings.codeFont)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
         case .loaded(.image(let data)):

@@ -7,6 +7,7 @@ struct CodeTextView: NSViewRepresentable {
     let text: String
     /// The highlight.js language, or nil to show plain text.
     var language: String?
+    var font: CodeFont
     @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> CodeContainerView {
@@ -17,6 +18,11 @@ struct CodeTextView: NSViewRepresentable {
         let textView = container.textView
         let coordinator = context.coordinator
         let dark = colorScheme == .dark
+        if coordinator.font != font {
+            coordinator.font = font
+            textView.font = font.nsFont
+            container.gutter.font = .monospacedDigitSystemFont(ofSize: font.size - 1, weight: .regular)
+        }
         if coordinator.shownText != text {
             coordinator.shownText = text
             coordinator.highlighted = nil
@@ -46,6 +52,7 @@ struct CodeTextView: NSViewRepresentable {
 
         var shownText: String?
         var highlighted: Highlight?
+        var font: CodeFont?
 
         func highlight(_ text: String, in textView: NSTextView, as highlight: Highlight) {
             guard let storage = textView.textStorage else { return }
@@ -134,7 +141,10 @@ final class LineNumberGutter: NSView {
     private weak var textView: NSTextView?
     /// UTF-16 offsets where each line starts.
     private var lineStarts: [Int] = [0]
-    private let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    /// One point smaller than the code beside it.
+    var font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular) {
+        didSet { textDidChange() }
+    }
     private(set) var width: CGFloat = 40
 
     override var isFlipped: Bool { true }

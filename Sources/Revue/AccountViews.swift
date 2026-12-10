@@ -129,6 +129,16 @@ enum ErrorText {
             message.map { "GitHub answered \(status): \($0)" } ?? "GitHub answered \(status)."
         case GitHubError.invalidResponse:
             "The server sent a response Revue could not read. Check the API address."
+        case UpdateError.download(let status):
+            status == 0 ? "The update could not be downloaded." : "The update could not be downloaded: GitHub answered \(status)."
+        case UpdateError.unpack, UpdateError.noApplication:
+            "The downloaded update could not be unpacked. Nothing was changed; try again."
+        case UpdateError.wrongBundle(let expected):
+            "The download is not Revue \(expected). Nothing was changed."
+        case UpdateError.untrusted:
+            "The download is not signed by the same developer as this copy. Nothing was changed."
+        case UpdateError.replace(let reason):
+            "The new version could not be put in place: \(reason) The previous copy is in the Trash if it is missing."
         case let error as KeychainError:
             "Keychain refused the operation (code \(error.status))."
         default:

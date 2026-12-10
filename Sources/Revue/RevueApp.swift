@@ -3,19 +3,32 @@ import SwiftUI
 
 @main
 struct RevueApp: App {
-    @ViewState private var store = AccountStore()
+    @ViewState private var model: AppModel
+
+    init() {
+        let model = AppModel()
+        // Before the first window: a click on a banner can be what launched the app.
+        model.start()
+        _model = ViewState(initialValue: model)
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(store)
+                .environment(model)
                 .frame(minWidth: 860, minHeight: 520)
+                .onChange(of: model.settings.settings.appearance, initial: true) { model.applyAppearance() }
         }
         .defaultSize(width: 1180, height: 760)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(updates: model.updates)
+            }
+        }
 
         Settings {
-            AccountsSettingsView()
-                .environment(store)
+            SettingsView()
+                .environment(model)
         }
     }
 }
