@@ -43,6 +43,11 @@ Three tabs: Code, Commits, Pull requests.
   - Images are shown as images. Binary files and files over 1 MB are not downloaded; a link opens them on
     GitHub.
   - Cmd+F searches inside the open file.
+  - **Blame** (text files): every line with the commit that last changed it: date, author and the first
+    line of the message, written once per run of lines from the same commit. A click opens the commit on
+    GitHub. Lines wrap here instead of scrolling sideways.
+  - **History**: the commits that changed the open file on the selected branch, newest first, paged, each
+    with a link to GitHub. Works for any file, also images and binaries.
   - Very large repositories come back from GitHub truncated; the tree says so.
 - **Commits**: the history of the selected branch, 50 at a time, each with a link to the commit on GitHub.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,

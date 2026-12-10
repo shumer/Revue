@@ -107,8 +107,7 @@ extension GitHubClient {
             }
             let repository: Repository?
         }
-        let parts = ref.repository.split(separator: "/", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { throw GitHubError.invalidResponse }
+        let (owner, name) = try Self.ownerAndName(ref.repository)
         let query = """
             query($owner: String!, $name: String!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -119,7 +118,7 @@ extension GitHubClient {
                 } } }
             }
             """
-        let result: Result = try await graphQL(query, variables: Variables(owner: parts[0], name: parts[1], number: ref.number, after: cursor))
+        let result: Result = try await graphQL(query, variables: Variables(owner: owner, name: name, number: ref.number, after: cursor))
         // A repository the token cannot see comes back as null, not as an error.
         guard let threads = result.repository?.pullRequest?.reviewThreads else { throw GitHubError.http(status: 404, message: nil) }
         return (threads.nodes, threads.pageInfo.hasNextPage ? threads.pageInfo.endCursor : nil)

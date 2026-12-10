@@ -26,8 +26,8 @@ A module imports only the ones above it. Views ask stores; stores ask `GitHubCli
   with no remaining quota is `rateLimited`; the rest is `http(status, message)`.
 - **Changes**: `send` (POST, PATCH, PUT, DELETE with a JSON body in snake case) and `delete`. Never cached,
   never repeated. An answer without a body (204) is fine.
-- **GraphQL**: `graphQL` posts to `/graphql` (`/api/graphql` on Enterprise Server). It is used only for review
-  threads, because REST has no thread ids and no "resolved". A GraphQL failure arrives as `200` with
+- **GraphQL**: `graphQL` posts to `/graphql` (`/api/graphql` on Enterprise Server). It is used only where REST has
+  nothing: review threads (no thread ids and no "resolved" in REST) and blame. A GraphQL failure arrives as `200` with
   `errors` and becomes `GitHubError.graphQL`.
 - **Paging**: `list` returns a `Page` with the items, whether a next page exists, and the page count read
   from the `Link` header.
@@ -35,7 +35,7 @@ A module imports only the ones above it. Views ask stores; stores ask `GitHubCli
   body and does not count against the rate limit. The cache belongs to one client, and `AccountStore` keeps
   one client per account, so nothing leaks between accounts. It is dropped when a token changes.
 
-Endpoints are extensions of the client (`Repositories.swift`, `PullRequests.swift`, `Reviews.swift`, `PullRequestActions.swift`). Both search endpoints
+Endpoints are extensions of the client (`Repositories.swift`, `PullRequests.swift`, `Reviews.swift`, `PullRequestActions.swift`, `Blame.swift`). Both search endpoints
 go through one `search` method. `HTTPTransport` is the seam for tests; the
 real one is an ephemeral `URLSession` with no cookies and no disk cache.
 
@@ -86,9 +86,13 @@ for the screen. `ReviewStore`, `PullRequestStore` and `NewPullRequestStore` each
 store reloads what GitHub holds instead of patching its own copy. `PullRequestRules` and `ReviewRules` say
 why a form cannot be sent yet.
 
+Blame comes from the GraphQL `blame` field as ranges of lines; `BlameLayout.rows` joins them with the text
+already on screen. File history is `repos/{repo}/commits` with a `path`, shown through `PagedStore` like
+every other list.
+
 The diff is drawn in SwiftUI (`DiffView`, a lazy stack of rows), not in the AppKit code view, because threads
-and the comment field sit between lines. `DiffHighlighter` colors the file's diff lines as one text and cuts
-the result back into lines.
+and the comment field sit between lines. Blame is drawn the same way (`BlameView`). `CodeLineHighlighter` colors such
+line-by-line code: it highlights the lines as one text and cuts the result back into lines.
 
 The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
 a pull request); lists only emit `NavigationLink(value:)`.

@@ -147,7 +147,7 @@ struct DiffView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .task(id: colorScheme) {
-            colored = await DiffHighlighter.lines(of: file, dark: colorScheme == .dark)
+            colored = await CodeLineHighlighter.lines(of: file, dark: colorScheme == .dark)
         }
     }
 

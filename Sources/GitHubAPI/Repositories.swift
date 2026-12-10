@@ -166,8 +166,18 @@ extension GitHubClient {
                           accept: "application/vnd.github.raw+json")
     }
 
-    public func commits(of repository: Repository, ref: String, page: Int) async throws -> Page<CommitSummary> {
-        try await list("repos/\(repository.fullName)/commits", query: [URLQueryItem(name: "sha", value: ref)], page: page, perPage: 50)
+    /// The history of a branch, or of one file or folder in it when `path` is given.
+    public func commits(of repository: Repository, ref: String, path: String? = nil, page: Int, perPage: Int = 50) async throws -> Page<CommitSummary> {
+        var query = [URLQueryItem(name: "sha", value: ref)]
+        if let path { query.append(URLQueryItem(name: "path", value: path)) }
+        return try await list("repos/\(repository.fullName)/commits", query: query, page: page, perPage: perPage)
+    }
+
+    /// Splits "owner/name" for GraphQL, which takes the two separately.
+    static func ownerAndName(_ fullName: String) throws -> (owner: String, name: String) {
+        let parts = fullName.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { throw GitHubError.invalidResponse }
+        return (parts[0], parts[1])
     }
 }
 

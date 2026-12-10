@@ -17,6 +17,8 @@ public final class RepositoryBrowser {
     public private(set) var tree: Loadable<Tree> = .idle
     public private(set) var selectedPath: String?
     public private(set) var file: Loadable<FileContent> = .idle
+    /// Blame of the open file. Loaded when the blame view asks for it.
+    public private(set) var blame: Loadable<[BlameLine]> = .idle
     public private(set) var commits: [CommitSummary] = []
     public private(set) var commitsState: Loadable<Void> = .idle
     public private(set) var hasMoreCommits = false
@@ -70,6 +72,7 @@ public final class RepositoryBrowser {
 
     public func select(path: String?) async {
         selectedPath = path
+        blame = .idle
         guard let path, let node = tree.value.flatMap({ FileTree.node(at: path, in: $0.nodes) }), node.kind == .file else {
             file = .idle
             return
@@ -87,6 +90,21 @@ public final class RepositoryBrowser {
         } catch {
             guard path == selectedPath, ref == self.ref else { return }
             file = .failed(error)
+        }
+    }
+
+    /// Loads who last changed each line of the open text file.
+    public func loadBlame() async {
+        guard let path = selectedPath, case .text(let text)? = file.value else { return }
+        let ref = ref
+        blame = .loading
+        do {
+            let ranges = try await client.blame(of: repository, ref: ref, path: path)
+            guard path == selectedPath, ref == self.ref else { return }
+            blame = .loaded(BlameLayout.rows(text: text, ranges: ranges))
+        } catch {
+            guard path == selectedPath, ref == self.ref else { return }
+            blame = .failed(error)
         }
     }
 

@@ -22,7 +22,7 @@ struct RepositoryView: View {
         Group {
             switch tab {
             case .code:
-                CodeTabView(browser: browser)
+                CodeTabView(browser: browser, client: client)
             case .commits:
                 CommitsView(browser: browser)
             case .pullRequests:
@@ -82,6 +82,7 @@ struct RepositoryView: View {
 
 struct CodeTabView: View {
     let browser: RepositoryBrowser
+    let client: GitHubClient
 
     var body: some View {
         switch browser.tree {
@@ -94,7 +95,7 @@ struct CodeTabView: View {
             HSplitView {
                 fileList(tree)
                     .frame(minWidth: 240, idealWidth: 260, maxWidth: 460)
-                FileContentView(browser: browser)
+                FileContentView(browser: browser, client: client)
                     .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                     // Without the priority the split view hands the file list its maximum width.
                     .layoutPriority(1)
@@ -129,25 +130,60 @@ struct CodeTabView: View {
 }
 
 struct FileContentView: View {
+    private enum Mode: Hashable { case code, blame, history }
+
     let browser: RepositoryBrowser
+    let client: GitHubClient
+    @ViewState private var mode = Mode.code
 
     var body: some View {
         VStack(spacing: 0) {
             if let path = browser.selectedPath {
-                Text(path)
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                HStack(spacing: 12) {
+                    Text(path)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("View", selection: $mode) {
+                        Text("Code").tag(Mode.code)
+                        // Blame is per line, so it exists only for text.
+                        if isText { Text("Blame").tag(Mode.blame) }
+                        Text("History").tag(Mode.history)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
                 Divider()
             }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                switch shownMode {
+                case .code: content
+                case .blame: BlameView(browser: browser)
+                case .history:
+                    if let path = browser.selectedPath {
+                        FileHistoryView(repository: browser.repository, query: FileHistoryQuery(ref: browser.ref, path: path), client: client)
+                            .id(path + "@" + browser.ref)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var isText: Bool {
+        if case .text? = browser.file.value { true } else { false }
+    }
+
+    /// Blame falls back to the code when the open file has no lines to blame.
+    private var shownMode: Mode {
+        mode == .blame && !isText ? .code : mode
     }
 
     @ViewBuilder
