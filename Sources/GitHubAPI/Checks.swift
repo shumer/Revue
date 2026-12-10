@@ -128,7 +128,24 @@ extension GitHubClient {
         let size = [URLQueryItem(name: "per_page", value: "100")]
         async let runs: CheckRunList = get("repos/\(repository)/commits/\(sha)/check-runs", query: size).value
         async let statuses: CombinedStatus = get("repos/\(repository)/commits/\(sha)/status", query: size).value
-        return try await runs.checkRuns.map(\.check) + statuses.statuses.map(\.check)
+        return try await Check.current(runs.checkRuns.map(\.check)) + statuses.statuses.map(\.check)
+    }
+}
+
+extension Check {
+    /// Leaves out the runs that were run again. A commit keeps every run it ever had, so a job that failed
+    /// and then passed after "Re-run" or after the pull request was reopened would count as failed for ever.
+    /// A run is superseded when a run of the same name by the same app started after it had finished;
+    /// two jobs that merely share a name in different workflows run side by side and both stay.
+    static func current(_ checks: [Check]) -> [Check] {
+        checks.filter { check in
+            guard let finished = check.completedAt else { return true }
+            return !checks.contains { other in
+                guard other.id != check.id, other.name == check.name, other.detail == check.detail,
+                      let started = other.startedAt else { return false }
+                return started >= finished
+            }
+        }
     }
 }
 

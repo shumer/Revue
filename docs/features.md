@@ -144,7 +144,8 @@ Opens from any pull request list and takes the whole right side, with Back to re
   everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
   stays in the field. Editing and deleting a comment are not built.
 - **Checks**, under the conversation: a card for the checks of the latest commit (GitHub Actions jobs,
-  checks of other apps and commit statuses). Its head says the verdict, "Some checks failed" or "All checks
+  checks of other apps and commit statuses). A run that was run again, by "Re-run" or by reopening the
+  pull request, is left out: only the newest run of a job counts, as on GitHub. Its head says the verdict, "Some checks failed" or "All checks
   passed", and how many ended how, "1 failed, 2 running, 5 passed"; a click on it shows or hides the list,
   which is open by itself when something failed or is still running. Each row has the result, the app
   that ran it and how long it took, and the whole row opens the check inside the app (see
@@ -160,8 +161,30 @@ Opens from any pull request list and takes the whole right side, with Back to re
   of a file is shown whole and its folder gives way. A long line wraps under its own code, keeping its
   indentation. A file GitHub sends
   no diff for (binary, only renamed, too large) says so. The first 1000 files are loaded.
-- **Toolbar**: on Files changed, **Finish review...** with the number of pending comments; reload, open on
-  GitHub.
+- **Toolbar**: on Files changed, **Finish review...** with the number of pending comments; reload, **Review
+  with Claude**, open on GitHub.
+
+### Review with Claude
+
+Hands the pull request to the Claude app for a review with the whole code at hand.
+
+- The first time for a repository the button asks for your local clone of it, or of your fork of it, and
+  remembers the folder. A clone of the repository is one with a remote that points at it. A clone of a fork
+  is one whose `origin` has the same repository name under another owner; the pull request is then fetched
+  from the repository's address on the same host, so an SSH host alias keeps working. Any other folder is
+  refused; a fork under another name needs the repository added to the clone as a remote.
+- Then git fetches the pull request and its base branch into that clone and adds a worktree at the head
+  commit under `~/Library/Application Support/Revue/reviews/{owner}/{name}/pr-{number}`. Your clone's files
+  and current branch are not touched; it only gains the fetched commits and the worktree entry. A later
+  click moves the same worktree to the newest commit. Git runs with your own setup (SSH keys, host aliases);
+  the token of the account is not used.
+- Claude opens with a new Code session in that worktree and the request typed in: read `AGENTS.md` and
+  `CLAUDE.md` first, then the description, then the diff against the base and the code around it, and
+  report findings with file and line without changing or posting anything. The description is passed as
+  the author's text, up to 6000 characters. Claude asks to confirm the folder, and sending the request is
+  your click.
+- The worktree is removed when the pull request is opened here again after it was merged or closed, and by
+  "Forget" in Settings.
 
 ### Review
 
@@ -236,6 +259,8 @@ Settings... (Command+comma). There are two tabs: General and Accounts.
   Requests already waiting when an account is first checked are not announced. Up to three new requests
   get a notification each, more get one for all of them. A click opens the pull request (or the review
   queue), switching the account when needed. Only the first page of each queue is watched.
+- **Review with Claude**: the local clones chosen so far. "Forget" removes the choice and the review
+  copies made from that clone.
 - **Updates**: see below.
 
 ## Updates
@@ -255,4 +280,4 @@ Revue updates itself from the releases of `shumer/Revue`.
 ## Not built yet
 
 Not planned for version 1: issues, the GitHub notification inbox, starting a workflow that is not a re-run,
-editing files, local clones, DevDeck integration (only the `revue://` URL scheme is registered).
+editing files, cloning repositories (a clone you already have is used by "Review with Claude" only), DevDeck integration (only the `revue://` URL scheme is registered).

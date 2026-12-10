@@ -273,6 +273,9 @@ struct PullRequestView: View {
                     if review.files.value != nil { await review.load() }
                 }
             }
+            if let pullRequest = store.pullRequest.value {
+                ToolbarItem { ClaudeReviewButton(pullRequest: pullRequest, ref: store.ref) }
+            }
             ToolbarItem { OpenOnGitHubButton(url: store.pullRequest.value?.htmlUrl) }
         }
         .tabShortcuts([Tab.conversation, .commits, .files], selection: $tab)

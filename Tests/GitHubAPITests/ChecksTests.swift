@@ -36,6 +36,26 @@ struct ChecksTests {
         #expect(transport.requests.allSatisfy { $0.url?.query()?.contains("per_page=100") == true })
     }
 
+    @Test func aRunThatWasRunAgainIsLeftOutAndParallelNamesakesStay() {
+        func check(_ id: Int, _ name: String, _ state: CheckState, from start: Double?, to end: Double?, app: String = "GitHub Actions") -> Check {
+            Check(id: "run-\(id)", name: name, state: state, detail: app, startedAt: start.map(Date.init(timeIntervalSince1970:)),
+                  completedAt: end.map(Date.init(timeIntervalSince1970:)))
+        }
+        let checks = [
+            check(1, "build", .success, from: 500, to: 600), check(2, "git-config", .success, from: 500, to: 504),
+            // The first attempt, a day earlier.
+            check(3, "build", .failure, from: 100, to: 105), check(4, "git-config", .success, from: 100, to: 103),
+            // Same name in another workflow, running at the same time: both count.
+            check(5, "lint", .failure, from: 500, to: 520), check(6, "lint", .success, from: 505, to: 530),
+            // Same name from another app, and a run still going with an older one behind it.
+            check(7, "build", .failure, from: 100, to: 105, app: "Other CI"),
+            check(8, "deploy", .success, from: 100, to: 110), check(9, "deploy", .pending, from: 700, to: nil),
+            check(10, "queued", .pending, from: nil, to: nil)
+        ]
+        #expect(Check.current(checks).map(\.id) == ["run-1", "run-2", "run-5", "run-6", "run-7", "run-9", "run-10"])
+        #expect(Check.current([]).isEmpty)
+    }
+
     @Test func readsOneCheckRunItsAnnotationsStepsAndLog() async throws {
         let ref = CheckRef(repository: "octo/revue", id: 5, isActionsJob: true)
         let transport = StubTransport(replies: [

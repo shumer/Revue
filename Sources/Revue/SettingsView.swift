@@ -65,6 +65,7 @@ struct GeneralSettingsView: View {
                     Text("The last check failed. \(ErrorText.describe(error))").font(.callout).foregroundStyle(.red)
                 }
             }
+            ClaudeReviewSettingsSection()
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $store.settings.checksForUpdates)
                 UpdateStatusView()

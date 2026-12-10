@@ -22,7 +22,7 @@ enum Updater {
         try await download(update.asset, progress: progress).write(to: archive)
         progress(1)
 
-        guard try await run("/usr/bin/ditto", ["-x", "-k", archive.path, folder.path]) == 0 else { throw UpdateError.unpack }
+        guard try await Shell.run("/usr/bin/ditto", ["-x", "-k", archive.path, folder.path]).status == 0 else { throw UpdateError.unpack }
         guard let fresh = UpdateCheck.bundle(inUnpacked: folder) else { throw UpdateError.noApplication }
         guard UpdateCheck.verifyBundle(at: fresh, version: update.version) else {
             throw UpdateError.wrongBundle(expected: update.version.description)
@@ -58,23 +58,6 @@ enum Updater {
             }
         }
         return data
-    }
-
-    private nonisolated static func run(_ tool: String, _ arguments: [String]) async throws -> Int32 {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: tool)
-            process.arguments = arguments
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do {
-                try process.run()
-            } catch {
-                process.terminationHandler = nil
-                continuation.resume(throwing: error)
-            }
-        }
     }
 
     /// The old bundle goes to the Trash rather than away: an update that turns out wrong is one drag from undone.

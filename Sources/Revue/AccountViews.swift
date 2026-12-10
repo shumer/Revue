@@ -139,6 +139,17 @@ enum ErrorText {
             "The download is not signed by the same developer as this copy. Nothing was changed."
         case UpdateError.replace(let reason):
             "The new version could not be put in place: \(reason) The previous copy is in the Trash if it is missing."
+        case ClaudeReviewError.noFolder(let repository):
+            "No local clone of \(repository) is chosen."
+        case ClaudeReviewError.notARepository(let path):
+            "\(path) is not a git clone with a remote. Forget it in Settings and choose the clone again."
+        case ClaudeReviewError.wrongRepository(let expected, let origin):
+            "That folder is a clone of \(origin), which is neither \(expected) nor a fork of it with the same name. "
+                + "Choose another folder, or add \(expected) to that clone as a remote."
+        case ClaudeReviewError.git(let command, let message):
+            message.isEmpty ? "git \(command) failed." : "git \(command) failed: \(message)"
+        case ClaudeAppError.notOpened:
+            "The Claude app did not open. Install it, or start it once so that it registers its links."
         case let error as KeychainError:
             "Keychain refused the operation (code \(error.status))."
         default:

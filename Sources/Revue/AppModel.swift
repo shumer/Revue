@@ -21,6 +21,7 @@ final class AppModel {
     let updates = UpdateStore(currentVersion: Updater.currentVersion, installer: Updater.install)
     let watcher = ReviewRequestWatcher()
     let notifier = ReviewRequestNotifier()
+    let claudeReview = ClaudeReviewStore()
 
     private var started = false
 
@@ -67,5 +68,6 @@ extension View {
             .environment(model.watcher)
             .environment(model.notifier)
             .environment(model.commands)
+            .environment(model.claudeReview)
     }
 }
