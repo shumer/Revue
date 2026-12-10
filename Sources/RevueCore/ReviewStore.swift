@@ -50,10 +50,14 @@ public final class ReviewStore {
     public private(set) var filesTruncated = false
     public private(set) var threads: Loadable<[ReviewThread]> = .idle
     public private(set) var pending: [PendingComment] = []
+    public let sender = ChangeSender()
     /// True while a review, a reply or a resolve is on its way.
-    public private(set) var isSending = false
+    public var isSending: Bool { sender.isSending }
     /// The last change that GitHub refused. The screen shows it and clears it.
-    public var actionError: (any Error)?
+    public var actionError: (any Error)? {
+        get { sender.error }
+        set { sender.error = newValue }
+    }
 
     private let client: GitHubClient
 
@@ -168,15 +172,6 @@ public final class ReviewStore {
     }
 
     private func send(_ change: () async throws -> Void) async -> Bool {
-        guard !isSending else { return false }
-        isSending = true
-        defer { isSending = false }
-        do {
-            try await change()
-            return true
-        } catch {
-            actionError = error
-            return false
-        }
+        await sender.run(change) != nil
     }
 }

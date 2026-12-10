@@ -94,6 +94,10 @@ final class ResponseCache: Sendable {
     }
 }
 
+public enum HTTPMethod: String, Sendable {
+    case get = "GET", post = "POST", patch = "PATCH", put = "PUT", delete = "DELETE"
+}
+
 /// The single entry point for GitHub REST calls. Screens never build requests themselves.
 public struct GitHubClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://api.github.com")!
@@ -139,13 +143,25 @@ public struct GitHubClient: Sendable {
     }
 
     /// Sends a change to GitHub and decodes the answer. Never cached, never repeated.
-    public func post<Body: Encodable & Sendable, Value: Decodable & Sendable>(
+    public func send<Body: Encodable & Sendable, Value: Decodable & Sendable>(
+        _ method: HTTPMethod,
         _ path: String,
         body: Body,
         as type: Value.Type = Value.self
     ) async throws -> Value {
-        let (data, _) = try await perform(path, query: [], accept: "application/vnd.github+json", body: try Self.encoder.encode(body))
+        let (data, _) = try await perform(path, query: [], accept: "application/vnd.github+json", method: method,
+                                          body: try Self.encoder.encode(body))
         return try Self.decoder.decode(Value.self, from: data)
+    }
+
+    /// Sends a change whose answer carries nothing we use, or no body at all (204).
+    public func send<Body: Encodable & Sendable>(_ method: HTTPMethod, _ path: String, body: Body) async throws {
+        _ = try await perform(path, query: [], accept: "application/vnd.github+json", method: method, body: try Self.encoder.encode(body))
+    }
+
+    /// Deletes something that takes no body.
+    public func delete(_ path: String) async throws {
+        _ = try await perform(path, query: [], accept: "application/vnd.github+json", method: .delete)
     }
 
     /// Runs a GraphQL query or mutation. Used only where REST has no equivalent (review threads).
@@ -156,7 +172,7 @@ public struct GitHubClient: Sendable {
     ) async throws -> Value {
         // Variable names are part of the query, so they are sent as written, not in snake case.
         let body = try JSONEncoder().encode(GraphQLRequest(query: query, variables: variables))
-        let (data, _) = try await perform("graphql", query: [], accept: "application/json", body: body, from: graphQLBaseURL)
+        let (data, _) = try await perform("graphql", query: [], accept: "application/json", method: .post, body: body, from: graphQLBaseURL)
         let response = try Self.decoder.decode(GraphQLResponse<Value>.self, from: data)
         if let failure = response.errors?.first { throw GitHubError.graphQL(message: failure.message) }
         guard let value = response.data else { throw GitHubError.invalidResponse }
@@ -168,7 +184,7 @@ public struct GitHubClient: Sendable {
         baseURL.lastPathComponent == "v3" ? baseURL.deletingLastPathComponent() : baseURL
     }
 
-    private func perform(_ path: String, query: [URLQueryItem], accept: String, body: Data? = nil,
+    private func perform(_ path: String, query: [URLQueryItem], accept: String, method: HTTPMethod = .get, body: Data? = nil,
                          from base: URL? = nil) async throws -> (Data, ResponseHeaders) {
         var components = URLComponents(url: (base ?? baseURL).appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
@@ -176,10 +192,10 @@ public struct GitHubClient: Sendable {
 
         let cacheKey = ResponseCache.Key(url: url, accept: accept)
         // Only reads are conditional; a change must always reach GitHub.
-        let cached = body == nil ? cache.entry(for: cacheKey) : nil
+        let cached = method == .get ? cache.entry(for: cacheKey) : nil
         var request = URLRequest(url: url)
+        request.httpMethod = method.rawValue
         if let body {
-            request.httpMethod = "POST"
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -196,7 +212,7 @@ public struct GitHubClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw Self.error(status: response.statusCode, headers: headers, body: data)
         }
-        if body == nil, let etag = headers["ETag"] {
+        if method == .get, let etag = headers["ETag"] {
             cache.store(.init(etag: etag, data: data, headers: headers), for: cacheKey)
         }
         return (data, headers)

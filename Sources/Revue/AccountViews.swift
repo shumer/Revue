@@ -117,8 +117,11 @@ enum ErrorText {
             "GitHub says this does not exist. For a private repository that usually means the token has no access to it."
         case AccountStoreError.missingToken:
             "The token for this account is not in the Keychain. Add the account again."
+        case GitHubError.http(status: 405, let message), GitHubError.http(status: 409, let message):
+            // 405 is "not mergeable right now", 409 is "the branch changed since you looked".
+            message.map { "GitHub refused to merge: \($0)" } ?? "GitHub refused to merge. Reload and check the pull request."
         case GitHubError.http(status: 422, let message):
-            // 422 is how GitHub refuses a review: approving your own pull request, a comment on a line outside the diff.
+            // 422 is how GitHub refuses a change it understood: approving your own pull request, no commits between branches.
             message.map { "GitHub refused this: \($0)" } ?? "GitHub refused this request."
         case GitHubError.graphQL(let message):
             "GitHub refused this: \(message)"

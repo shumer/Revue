@@ -65,6 +65,12 @@ public struct PullRequest: Decodable, Equatable, Sendable {
         public let sha: String
         /// "owner:branch", which also names the fork a branch lives in.
         public let label: String?
+        /// Nil when the fork the branch lived in was deleted.
+        public let repo: RepositoryName?
+    }
+
+    public struct RepositoryName: Decodable, Equatable, Sendable {
+        public let fullName: String
     }
 
     public let number: Int
@@ -80,6 +86,8 @@ public struct PullRequest: Decodable, Equatable, Sendable {
     public let head: Side
     public let base: Side
     public let labels: [IssueLabel]
+    /// People whose review was asked for and who have not reviewed yet.
+    public let requestedReviewers: [Owner]?
     // The fields below come only with a single pull request, not with a list.
     public let commits: Int?
     public let additions: Int?

@@ -1,0 +1,287 @@
+import GitHubAPI
+import RevueCore
+import SwiftUI
+
+extension MergeMethod {
+    var title: LocalizedStringKey {
+        switch self {
+        case .merge: "Create a merge commit"
+        case .squash: "Squash and merge"
+        case .rebase: "Rebase and merge"
+        }
+    }
+
+    var explanation: LocalizedStringKey {
+        switch self {
+        case .merge: "All commits are kept and joined to the base branch with a merge commit."
+        case .squash: "All commits become one commit on the base branch."
+        case .rebase: "All commits are replayed onto the base branch, without a merge commit."
+        }
+    }
+}
+
+/// The buttons that change a pull request, under its header. Each names what it does.
+struct PullRequestActionsBar: View {
+    let store: PullRequestStore
+    let pullRequest: PullRequest
+
+    @ViewState private var isMerging = false
+    @ViewState private var isConfirmingClose = false
+    @ViewState private var isConfirmingDelete = false
+    @ViewState private var isChoosingReviewer = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            switch pullRequest.status {
+            case .open, .draft:
+                Button("Merge...") { isMerging = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
+                    .help(pullRequest.status == .draft ? "A draft cannot be merged. Mark it ready on GitHub first." : "Choose how to merge")
+                Button("Close pull request") { isConfirmingClose = true }
+            case .closed:
+                Button("Reopen pull request") { Task { await store.setOpen(true) } }
+            case .merged:
+                if let branch = store.deletableBranch {
+                    Button("Delete branch \(branch)...", role: .destructive) { isConfirmingDelete = true }
+                }
+            }
+            if pullRequest.status == .open || pullRequest.status == .draft {
+                reviewers
+            }
+            Spacer()
+            if store.sender.isSending { ProgressView().controlSize(.small) }
+        }
+        .controlSize(.small)
+        .disabled(store.sender.isSending)
+        .task { await store.loadMergeSettings() }
+        .sheet(isPresented: $isMerging) {
+            MergeSheet(store: store, pullRequest: pullRequest)
+        }
+        .confirmationDialog("Close pull request #\(String(pullRequest.number))?", isPresented: $isConfirmingClose) {
+            Button("Close pull request", role: .destructive) { Task { await store.setOpen(false) } }
+        } message: {
+            Text("Nothing is merged. It can be reopened later.")
+        }
+        .confirmationDialog("Delete branch \(pullRequest.head.ref)?", isPresented: $isConfirmingDelete) {
+            Button("Delete branch", role: .destructive) { Task { await store.deleteBranch() } }
+        } message: {
+            Text("The branch is removed from GitHub. Its commits stay in the base branch, and GitHub can restore the branch from the pull request page.")
+        }
+        .alert("GitHub did not accept the change", isPresented: Binding(
+            get: { store.sender.error != nil && !isMerging },
+            set: { if !$0 { store.sender.error = nil } }
+        )) {
+            Button("OK") { store.sender.error = nil }
+        } message: {
+            Text(store.sender.error.map(ErrorText.describe) ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var reviewers: some View {
+        Divider().frame(height: 16)
+        Text("Reviewers:").foregroundStyle(.secondary)
+        ForEach(pullRequest.requestedReviewers ?? [], id: \.login) { reviewer in
+            HStack(spacing: 4) {
+                AvatarView(url: reviewer.avatarUrl, size: 16)
+                Text(reviewer.login)
+                Button("Take back the review request from \(reviewer.login)", systemImage: "xmark") {
+                    Task { await store.setReviewRequested(false, login: reviewer.login) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Take back the review request")
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: Capsule())
+        }
+        Button("Request review...") { isChoosingReviewer = true }
+            .popover(isPresented: $isChoosingReviewer, arrowEdge: .bottom) {
+                ReviewerPicker(store: store, requested: Set((pullRequest.requestedReviewers ?? []).map(\.login)),
+                               author: pullRequest.user?.login) {
+                    isChoosingReviewer = false
+                }
+            }
+    }
+}
+
+/// Picks a person to ask for a review. Asking sends them a notification, so each row names the action.
+struct ReviewerPicker: View {
+    let store: PullRequestStore
+    let requested: Set<String>
+    let author: String?
+    let done: () -> Void
+
+    @ViewState private var filter = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Filter or type a login", text: $filter)
+                .textFieldStyle(.roundedBorder)
+            switch store.reviewerCandidates {
+            case .idle, .loading:
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            case .failed(let error):
+                Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.secondary)
+            case .loaded(let people):
+                let typed = filter.trimmingCharacters(in: .whitespaces)
+                let shown = people.filter { person in
+                    person.login != author && !requested.contains(person.login)
+                        && (typed.isEmpty || person.login.localizedCaseInsensitiveContains(typed))
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(shown, id: \.login) { person in
+                            row(person.login, avatar: person.avatarUrl)
+                        }
+                        // The list holds the first 100 people; anyone else can be asked by login.
+                        if !typed.isEmpty, !shown.contains(where: { $0.login.caseInsensitiveCompare(typed) == .orderedSame }) {
+                            row(typed, avatar: nil)
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .task { await store.loadReviewerCandidates() }
+    }
+
+    private func row(_ login: String, avatar: URL?) -> some View {
+        Button {
+            done()
+            Task { await store.setReviewRequested(true, login: login) }
+        } label: {
+            HStack(spacing: 8) {
+                AvatarView(url: avatar, size: 18)
+                Text("Request review from \(login)")
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 3)
+    }
+}
+
+/// The last step before a merge: the method, and a button that names it.
+struct MergeSheet: View {
+    let store: PullRequestStore
+    let pullRequest: PullRequest
+
+    @ViewState private var method: MergeMethod?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let methods = store.mergeSettings?.methods ?? MergeMethod.allCases
+        let chosen = method ?? methods.first ?? .merge
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Merge #\(String(pullRequest.number)) into \(pullRequest.base.ref)").font(.headline)
+            Text(pullRequest.title).foregroundStyle(.secondary).lineLimit(2)
+            Picker("Method", selection: Binding(get: { chosen }, set: { method = $0 })) {
+                ForEach(methods, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+            Text(chosen.explanation).font(.callout).foregroundStyle(.secondary)
+            if pullRequest.mergeableState == "blocked" {
+                Label("GitHub reports this as blocked by a required review or check, and will likely refuse.", systemImage: "lock")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            if let error = store.sender.error {
+                Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.red)
+            }
+            Text("A merge cannot be undone from here.").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(chosen.title) {
+                    Task {
+                        if await store.merge(method: chosen) { dismiss() }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.sender.isSending)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .onDisappear { store.sender.error = nil }
+    }
+}
+
+/// The form for a new pull request.
+struct NewPullRequestSheet: View {
+    @ViewState private var store: NewPullRequestStore
+    /// Called with the new pull request after GitHub created it.
+    private let onCreated: (PullRequestRef) async -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    init(repository: Repository, client: GitHubClient, onCreated: @escaping (PullRequestRef) async -> Void) {
+        _store = ViewState(initialValue: NewPullRequestStore(repository: repository, client: client))
+        self.onCreated = onCreated
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New pull request in \(store.repository.fullName)").font(.headline)
+            switch store.branches {
+            case .idle, .loading:
+                ProgressView().controlSize(.small)
+            case .failed(let error):
+                ErrorStateView(error: error) { await store.loadBranches() }
+            case .loaded(let branches):
+                HStack {
+                    branchPicker("Changes from", selection: $store.head, branches: branches)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    branchPicker("Into", selection: $store.base, branches: branches)
+                }
+                if branches.count == 100 {
+                    Text("Only the first 100 branches are listed.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            TextField("Title", text: $store.title)
+                .textFieldStyle(.roundedBorder)
+            TextEditor(text: $store.body)
+                .font(.body)
+                .frame(minHeight: 140)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                .accessibilityLabel("Description")
+            Toggle("Create as draft", isOn: $store.draft)
+            if let error = store.sender.error {
+                Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.red)
+            } else if let problem = store.problem {
+                Text(problem).font(.callout).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(store.draft ? "Create draft pull request" : "Create pull request") {
+                    Task {
+                        guard let ref = await store.create() else { return }
+                        dismiss()
+                        await onCreated(ref)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.problem != nil || store.sender.isSending)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+        .task { await store.loadBranches() }
+    }
+
+    private func branchPicker(_ title: LocalizedStringKey, selection: Binding<String?>, branches: [String]) -> some View {
+        Picker(title, selection: selection) {
+            Text("Choose a branch").tag(String?.none)
+            ForEach(branches, id: \.self) { Text($0).tag(String?.some($0)) }
+        }
+    }
+}

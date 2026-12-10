@@ -152,13 +152,12 @@ extension GitHubClient {
             let comments: [ReviewCommentDraft]
         }
         let payload = Payload(commitId: commitID, event: event, body: body.isEmpty ? nil : body, comments: comments)
-        return try await post("repos/\(ref.repository)/pulls/\(ref.number)/reviews", body: payload)
+        return try await send(.post, "repos/\(ref.repository)/pulls/\(ref.number)/reviews", body: payload)
     }
 
     /// Adds a reply to a thread. `commentID` is the REST id of any comment in it.
     public func reply(to commentID: Int, in ref: PullRequestRef, body: String) async throws {
         struct Payload: Encodable { let body: String }
-        struct Created: Decodable { let id: Int }
-        let _: Created = try await post("repos/\(ref.repository)/pulls/\(ref.number)/comments/\(commentID)/replies", body: Payload(body: body))
+        try await send(.post, "repos/\(ref.repository)/pulls/\(ref.number)/comments/\(commentID)/replies", body: Payload(body: body))
     }
 }

@@ -26,7 +26,7 @@ struct RepositoryView: View {
             case .commits:
                 CommitsView(browser: browser)
             case .pullRequests:
-                RepositoryPullRequestsView(repository: browser.repository.fullName, client: client)
+                RepositoryPullRequestsView(repository: browser.repository, client: client)
             }
         }
         .navigationTitle(browser.repository.name)

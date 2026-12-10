@@ -48,6 +48,9 @@ Three tabs: Code, Commits, Pull requests.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
   paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
   last update.
+  - **New pull request...**: the branch with the changes, the branch they go into (the default branch to
+    start with), a title, a description and "Create as draft". The first 100 branches are listed. After
+    creation the open list reloads with the new pull request on top. A fork as the source is not supported.
 - **Toolbar**: star, branch picker (first 100 branches), open the current file or repository on GitHub.
 
 ## Pull request
@@ -80,12 +83,28 @@ Opens from any pull request list and takes the whole right side, with Back to re
   file.
 - A comment can be attached to one line. Multi-line comments and suggestions are not built.
 
+### Actions
+
+Under the header. Every button names what it does, and GitHub's reason is shown when it refuses.
+
+- **Merge...** (open pull requests): choose among the methods the repository allows (merge commit, squash,
+  rebase) and confirm with a button that names the method. The merge is sent for the commit that is on
+  screen; if the branch moved since, GitHub refuses and the pull request has to be reloaded. Disabled for
+  drafts and when GitHub reports conflicts. The commit message is GitHub's default.
+- **Close pull request**, with a confirmation, and **Reopen pull request** for a closed one.
+- **Delete branch**, with a confirmation, on a merged pull request whose branch lives in the same repository
+  and when the repository does not delete merged branches itself.
+- **Reviewers**: the people whose review is requested, each with a button to take the request back, and
+  **Request review...**, a list of the first 100 people who can be assigned, with a filter; a login that is
+  not in the list can be typed. Requesting notifies the person. Teams are not supported.
+- Marking a draft as ready, editing the title or description, and labels are not built.
+
 Descriptions and comments are shown as plain Markdown source for now. A renderer is waiting for Xcode on the
 build machine (see architecture.md).
 
 ## Not built yet
 
-Planned for version 1: creating, closing and merging pull requests, reviewers, rendered Markdown.
+Planned for version 1: rendered Markdown, keyboard shortcuts, quick open.
 
 Not planned for version 1: issues, notifications, CI and Actions, editing files, local clones, DevDeck
 integration (only the `revue://` URL scheme is registered).

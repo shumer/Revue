@@ -3,7 +3,7 @@
 A native macOS client for GitHub: browse repositories and files, read and review pull requests.
 It talks to the GitHub API directly with your personal access tokens. No server, no `gh`.
 
-Status: early. Accounts, the repository browser, pull requests with diff and review work; creating and merging pull requests are next.
+Status: early. Accounts, the repository browser and pull requests (lists, diff, review, create, merge, close) work; polish is next.
 What exists today is listed in [docs/features.md](docs/features.md).
 
 ## Build and run

@@ -93,11 +93,14 @@ struct PullRequestListView: View {
 struct RepositoryPullRequestsView: View {
     @ViewState private var store: PagedStore<PullRequestQuery, PullRequestSummary>
     @ViewState private var filter = PullRequestFilter.open
-    private let repository: String
+    @ViewState private var isCreating = false
+    private let repository: Repository
+    private let client: GitHubClient
 
-    init(repository: String, client: GitHubClient) {
+    init(repository: Repository, client: GitHubClient) {
         self.repository = repository
-        _store = ViewState(initialValue: PagedStore(query: .repository(repository, .open), client: client))
+        self.client = client
+        _store = ViewState(initialValue: PagedStore(query: .repository(repository.fullName, .open), client: client))
     }
 
     var body: some View {
@@ -111,10 +114,21 @@ struct RepositoryPullRequestsView: View {
             .labelsHidden()
             .fixedSize()
             .padding(8)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                Button("New pull request...") { isCreating = true }
+                    .padding(.trailing, 12)
+            }
             Divider()
             PullRequestListView(store: store, showsRepository: false)
         }
-        .task(id: filter) { await store.load(.repository(repository, filter)) }
+        .task(id: filter) { await store.load(.repository(repository.fullName, filter)) }
+        .sheet(isPresented: $isCreating) {
+            NewPullRequestSheet(repository: repository, client: client) { _ in
+                // The new pull request is the most recently updated one, so it is first in the open list.
+                if filter == .open { await store.load(.repository(repository.fullName, .open)) } else { filter = .open }
+            }
+        }
     }
 }
 
@@ -229,6 +243,7 @@ struct PullRequestView: View {
             if pullRequest.status == .open || pullRequest.status == .draft {
                 mergeability(pullRequest)
             }
+            PullRequestActionsBar(store: store, pullRequest: pullRequest)
         }
         .padding(16)
     }
