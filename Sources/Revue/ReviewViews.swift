@@ -1,3 +1,4 @@
+import AppKit
 import GitHubAPI
 import RevueCore
 import SwiftUI
@@ -384,11 +385,78 @@ struct CommentComposer: View {
     @ViewState private var text = ""
     @ViewState private var isBusy = false
     @FocusState private var isFocused: Bool
+    @ViewState private var selection: TextSelection?
+    /// The row of the suggestions the keyboard is on.
+    @ViewState private var highlighted = 0
+    /// The text for which Escape put the suggestions away; they come back with the next keystroke.
+    @ViewState private var dismissedText: String?
+    /// Where the "@" being completed stands in the field, from its top left. Nil when AppKit cannot say.
+    @ViewState private var anchor: CGRect?
+    @ViewState private var editorSize = CGSize.zero
+    @ViewState private var listHeight: CGFloat = 0
+    /// The pull request the comment belongs to, for the people an "@" can name. Absent outside one.
+    @Environment(PullRequestStore.self) private var pullRequest: PullRequestStore?
+
+    /// The login being typed at the caret.
+    private var mention: Mention.Query? {
+        guard isFocused, text != dismissedText, case .selection(let range)? = selection?.indices, range.isEmpty else { return nil }
+        return Mention.query(in: text, caret: range.lowerBound)
+    }
+
+    private var suggestions: [Owner] {
+        guard let mention, let pullRequest else { return [] }
+        return Mention.suggestions(for: mention.typed, among: pullRequest.mentionPeople)
+    }
+
+    private func pick(_ person: Owner) {
+        guard let mention else { return }
+        let result = Mention.insert(person.login, in: text, replacing: mention.range)
+        text = result.text
+        selection = TextSelection(insertionPoint: result.text.index(result.text.startIndex, offsetBy: result.caret, limitedBy: result.text.endIndex) ?? result.text.endIndex)
+    }
+
+    /// Moves through the suggestions or takes one. Ignored, so the key does its usual work, when none are shown.
+    private func key(_ action: (_ people: [Owner], _ row: Int) -> Void) -> KeyPress.Result {
+        let people = suggestions
+        guard !people.isEmpty else { return .ignored }
+        action(people, min(highlighted, people.count - 1))
+        return .handled
+    }
+
+    /// The suggestions hang right under the line of the "@", like a completion list, and not under the
+    /// whole field, which is mostly empty lines.
+    private var listOrigin: CGPoint {
+        guard let anchor else { return CGPoint(x: 0, y: editorSize.height + 6) }
+        let x = min(max(anchor.minX - 8, 0), max(editorSize.width - MentionSuggestions.width, 0))
+        return CGPoint(x: x, y: anchor.maxY + 4)
+    }
+
+    /// How far the list reaches under the field. That much room is kept, so the list covers nothing
+    /// below and the page can scroll to it.
+    private var listOverhang: CGFloat { max(listOrigin.y + listHeight - editorSize.height, 0) }
 
     var body: some View {
+        let people = suggestions
         VStack(alignment: .trailing, spacing: 6) {
-            BorderedTextEditor(text: $text, label: prompt, minHeight: 70, maxHeight: 160)
+            BorderedTextEditor(text: $text, selection: $selection, label: prompt, minHeight: 70, maxHeight: 160)
                 .focused($isFocused)
+                .onKeyPress(.downArrow) { key { people, row in highlighted = (row + 1) % people.count } }
+                .onKeyPress(.upArrow) { key { people, row in highlighted = (row + people.count - 1) % people.count } }
+                .onKeyPress(.return) { key { people, row in pick(people[row]) } }
+                .onKeyPress(.tab) { key { people, row in pick(people[row]) } }
+                .onKeyPress(.escape) { key { _, _ in dismissedText = text } }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { editorSize = $0 }
+                .overlay(alignment: .topLeading) {
+                    if !people.isEmpty {
+                        MentionSuggestions(people: people, highlighted: min(highlighted, people.count - 1), pick: pick)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                            .offset(x: listOrigin.x, y: listOrigin.y)
+                    }
+                }
+                .zIndex(1)
+            if !people.isEmpty {
+                Color.clear.frame(height: listOverhang)
+            }
             HStack {
                 Text(prompt).font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -409,6 +477,87 @@ struct CommentComposer: View {
         }
         .onAppear { if cancel != nil { isFocused = true } }
         .onExitCommand(perform: cancel)
+        .onChange(of: mention?.typed) { highlighted = 0 }
+        .onChange(of: mention) {
+            anchor = mention.flatMap { FocusedText.rect(of: NSRange($0.range, in: text)) }
+        }
+        .onChange(of: people.isEmpty ? 0 : listOverhang) { _, overhang in
+            guard overhang > 0 else { return }
+            // After the room under the field is laid out, or there is nothing to scroll to yet.
+            Task {
+                try? await Task.sleep(for: .milliseconds(60)) // Cancelled only with the view, when no scroll is due.
+                FocusedText.reveal(below: overhang)
+            }
+        }
+        // The people of the repository are fetched when the first "@" is typed. If that fails the people
+        // of the pull request are still offered, and the reviewer picker shows the error.
+        .task(id: mention != nil) { if mention != nil { await pullRequest?.loadReviewerCandidates() } }
+    }
+}
+
+/// The people an "@" being typed can become, right under the field. Not a popover: that would take
+/// the keyboard from the text.
+private struct MentionSuggestions: View {
+    let people: [Owner]
+    let highlighted: Int
+    let pick: (Owner) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(people.enumerated()), id: \.element.login) { row, person in
+                Button { pick(person) } label: {
+                    HStack(spacing: 6) {
+                        AvatarView(url: person.avatarUrl, size: 18)
+                        Text(person.login).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(row == highlighted ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+            }
+            Text("Up and Down to choose, Return to mention, Escape to close")
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.top, 4)
+        }
+        .padding(4)
+        .frame(width: Self.width, alignment: .leading)
+        .cardStyle()
+        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+    }
+
+    static let width: CGFloat = 320
+}
+
+/// The text view that has the keyboard. SwiftUI's editor does not say where its text stands; AppKit does.
+@MainActor
+enum FocusedText {
+    private static var textView: NSTextView? {
+        let windows = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows
+        return windows.lazy.compactMap { $0.firstResponder as? NSTextView }.first
+    }
+
+    /// Where these characters stand inside the scroll view of the field, measured from its top left.
+    static func rect(of range: NSRange) -> CGRect? {
+        guard let textView, let scrollView = textView.enclosingScrollView, let window = textView.window,
+              range.location >= 0, NSMaxRange(range) <= (textView.string as NSString).length else { return nil }
+        let onScreen = textView.firstRect(forCharacterRange: range, actualRange: nil)
+        guard onScreen.height > 0 else { return nil }
+        var rect = scrollView.convert(window.convertFromScreen(onScreen), from: nil)
+        if !scrollView.isFlipped { rect.origin.y = scrollView.bounds.height - rect.maxY }
+        return rect
+    }
+
+    /// Scrolls the page so that this much under the field is in view.
+    static func reveal(below height: CGFloat) {
+        guard let scrollView = textView?.enclosingScrollView else { return }
+        var rect = scrollView.bounds
+        rect.size.height += height + 16
+        if !scrollView.isFlipped { rect.origin.y -= height + 16 }
+        scrollView.scrollToVisible(rect)
     }
 }
 

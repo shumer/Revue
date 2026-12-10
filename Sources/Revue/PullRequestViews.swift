@@ -254,6 +254,8 @@ struct PullRequestView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= Self.wideWidth } action: { isWide = $0 }
+        // For the comment fields under it, which offer the people of this pull request after an "@".
+        .environment(store)
         .navigationTitle("#\(String(store.ref.number))")
         .navigationSubtitle(store.ref.repository)
         .toolbar {

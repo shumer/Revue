@@ -143,6 +143,11 @@ Opens from any pull request list and takes the whole right side, with Back to re
   a line. It is sent at once with the **Comment** button or Command-Return and appears in the conversation;
   everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
   stays in the field. Editing and deleting a comment are not built.
+- **Mentions**: typing "@" in a comment field (the conversation, a comment on a line, a reply) lists the
+  people it can name right under the "@", and the page scrolls so the whole list is in view: the author, the reviewers and everyone who wrote in the conversation
+  first, then the first 100 people of the repository. Typing narrows the list by login. Up and Down choose,
+  Return, Tab or a click puts the login in, Escape closes the list. Any other login can still be typed by
+  hand.
 - **Wide window**: when the pull request has about 1220 points of width, a side column of 300 points stands
   to the right of the conversation behind a rule, always in view, and the header and the conversation
   together sit in the middle of the window. The column has three sections, not cards: **Reviewers** (one

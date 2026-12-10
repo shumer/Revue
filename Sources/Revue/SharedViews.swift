@@ -362,12 +362,14 @@ struct OpenOnGitHubButton: View {
 /// A multi-line text field with a border: a comment, a review summary, a description.
 struct BorderedTextEditor: View {
     @Binding var text: String
+    /// Where the caret stands, for a field that completes what is typed. Nil for a plain field.
+    var selection: Binding<TextSelection?>?
     let label: LocalizedStringKey
     var minHeight: CGFloat = 70
     var maxHeight: CGFloat = .infinity
 
     var body: some View {
-        TextEditor(text: $text)
+        editor
             .font(.body)
             .frame(minHeight: minHeight, maxHeight: maxHeight)
             .scrollContentBackground(.hidden)
@@ -375,5 +377,14 @@ struct BorderedTextEditor: View {
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             .accessibilityLabel(Text(label))
+    }
+
+    @ViewBuilder
+    private var editor: some View {
+        if let selection {
+            TextEditor(text: $text, selection: selection)
+        } else {
+            TextEditor(text: $text)
+        }
     }
 }

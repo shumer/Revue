@@ -340,6 +340,20 @@ public final class PullRequestStore {
         }
     }
 
+    /// Who a comment here can mention: the author, the reviewers and everyone who wrote in the
+    /// conversation, then the people of the repository once they are loaded.
+    public var mentionPeople: [Owner] {
+        var inPullRequest: [Owner] = []
+        if let pullRequest = pullRequest.value {
+            if let author = pullRequest.user { inPullRequest.append(author) }
+            inPullRequest += pullRequest.requestedReviewers ?? []
+        }
+        for case .entry(let entry) in timeline.value ?? [] {
+            if let author = entry.author { inPullRequest.append(author) }
+        }
+        return Mention.people(inPullRequest: inPullRequest, inRepository: reviewerCandidates.value ?? [], except: nil)
+    }
+
     /// Who approved and who asked for changes, from the loaded conversation.
     public var verdicts: [ReviewVerdict] {
         Timeline.verdicts(in: timeline.value ?? [])
