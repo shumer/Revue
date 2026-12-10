@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+build/
+.env
+*.p12
+*.p8
