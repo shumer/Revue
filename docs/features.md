@@ -116,9 +116,11 @@ Opens from any pull request list and takes the whole right side, with Back to re
   restored, the base branch changed, a review dismissed. Other kinds of events are left out.
   The whole conversation is loaded, up to 500 comments, 500 reviews, 500 events and the 250 commits GitHub
   lists; a longer one says at its end that the rest is on GitHub.
-- **Checks**, under the conversation: the checks of the latest commit (GitHub Actions jobs, checks of other
-  apps and commit statuses) summed up in one line, "All 5 checks passed" or "1 of 5 checks failed". The list
-  opens by itself when something failed or is still running. "Details" opens the check inside the app (see
+- **Checks**, under the conversation: a card for the checks of the latest commit (GitHub Actions jobs,
+  checks of other apps and commit statuses). Its head says the verdict, "Some checks failed" or "All checks
+  passed", and how many ended how, "1 failed, 2 running, 5 passed"; a click on it shows or hides the list,
+  which is open by itself when something failed or is still running. Each row has the result, the app
+  that ran it and how long it took, and the whole row opens the check inside the app (see
   Check below); a commit status, which is only a link, opens in the browser. While
   a check is running, the list is fetched again every 15 seconds for as long as the pull request is on
   screen, and when the last one finishes the pull request itself is fetched again, because whether it can

@@ -523,47 +523,92 @@ struct ChecksView: View {
             }
         case .loaded(let checks):
             if let summary = CheckSummary(checks) {
-                box {
-                    DisclosureGroup(isExpanded: $isExpanded) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(checks) { row($0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    header(summary)
+                    if isExpanded {
+                        ForEach(checks) { check in
+                            Divider()
+                            row(check)
                         }
-                        .padding(.top, 6)
-                    } label: {
-                        Label(summary.text, systemImage: summary.state.systemImage)
-                            .foregroundStyle(summary.state.tint)
-                            .fontWeight(.medium)
                     }
                 }
+                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(summary.state.tint.opacity(summary.state == .success ? 0.25 : 0.5)))
                 // What needs attention is shown without a click.
                 .onChange(of: summary.state, initial: true) { isExpanded = summary.state != .success }
             }
         }
     }
 
+    /// The verdict with the counts under it. A click on it shows or hides the list.
+    private func header(_ summary: CheckSummary) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: summary.state.systemImage)
+                    .font(.title)
+                    .foregroundStyle(summary.state.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.title).font(.headline)
+                    Text(summary.counts).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(isExpanded ? "Hide checks" : "Show checks").font(.callout).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// One check. The whole row opens it: inside the app when it is a check run, in the browser when it is
+    /// a commit status, which is only a link to the service that reported it.
+    @ViewBuilder
     private func row(_ check: Check) -> some View {
-        HStack(spacing: 8) {
+        if let run = check.run {
+            NavigationLink(value: Route.check(CheckRef(repository: repository, id: run.id, isActionsJob: run.isActionsJob))) {
+                rowLabel(check, trailing: "chevron.right")
+            }
+            .buttonStyle(.plain)
+            .help("Show the steps and the log")
+        } else if let url = check.url {
+            Button { openURL(url) } label: { rowLabel(check, trailing: "arrow.up.right") }
+                .buttonStyle(.plain)
+                .help("Open the page of this status in the browser")
+        } else {
+            rowLabel(check, trailing: nil)
+        }
+    }
+
+    private func rowLabel(_ check: Check, trailing: String?) -> some View {
+        HStack(spacing: 10) {
             Image(systemName: check.state.systemImage)
+                .font(.title3)
                 .foregroundStyle(check.state.tint)
-                .accessibilityLabel(check.state.title)
-            Text(check.name).lineLimit(1)
-            if let detail = check.detail, !detail.isEmpty {
-                Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(check.name).fontWeight(.medium).lineLimit(1)
+                if let detail = check.detail, !detail.isEmpty {
+                    Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer()
-            if let run = check.run {
-                // A check run opens inside the app: its steps, its errors and its log.
-                NavigationLink("Details", value: Route.check(CheckRef(repository: repository, id: run.id, isActionsJob: run.isActionsJob)))
-                    .buttonStyle(.link)
-                    .help("Show the steps and the log")
-            } else if let url = check.url {
-                // A commit status is only a link to the service that reported it.
-                Button("Open") { openURL(url) }
-                    .buttonStyle(.link)
-                    .help("Open the page of this status in the browser")
+            Text(check.state.title).font(.callout).foregroundStyle(check.state.tint)
+            if let duration = DurationText.between(check.startedAt, to: check.completedAt) {
+                Text(duration).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }
+            if let trailing {
+                Image(systemName: trailing).font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
         }
-        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .contentShape(Rectangle())
     }
 
     private func box(@ViewBuilder content: () -> some View) -> some View {

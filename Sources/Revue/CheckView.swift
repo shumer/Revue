@@ -89,7 +89,7 @@ struct CheckView: View {
             HStack(spacing: 10) {
                 Label(run.state.title, systemImage: run.state.systemImage).foregroundStyle(run.state.tint)
                 if let app = run.app?.name { Text(app).foregroundStyle(.secondary) }
-                if let duration = Self.duration(from: run.startedAt, to: run.completedAt) {
+                if let duration = DurationText.between( run.startedAt, to: run.completedAt) {
                     Text("took \(duration)").foregroundStyle(.secondary)
                 }
                 if let started = run.startedAt {
@@ -135,7 +135,7 @@ struct CheckView: View {
                                 .accessibilityLabel(step.state.title)
                             Text(step.name).lineLimit(2)
                             Spacer()
-                            if let duration = Self.duration(from: step.startedAt, to: step.completedAt) {
+                            if let duration = DurationText.between( step.startedAt, to: step.completedAt) {
                                 Text(duration).foregroundStyle(.secondary).monospacedDigit()
                             }
                         }
@@ -235,12 +235,5 @@ struct CheckView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// "1m 12s". Nil while the thing is running or never ran.
-    private static func duration(from start: Date?, to end: Date?) -> String? {
-        guard let start, let end, end >= start else { return nil }
-        return Duration.seconds(end.timeIntervalSince(start).rounded())
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
     }
 }

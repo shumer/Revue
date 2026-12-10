@@ -86,6 +86,14 @@ struct PullRequestStoreTests {
         #expect(CheckSummary([check(.success), check(.pending), check(.failure)])?.text == "1 of 3 checks failed")
         #expect(CheckSummary([check(.success), check(.pending), check(.cancelled)])?.text == "1 of 3 checks still running")
         #expect(CheckSummary([check(.success), check(.cancelled)])?.state == .cancelled)
+        // The head of the block: a verdict, and how many ended how, without the kinds that have none.
+        let mixed = CheckSummary([check(.failure), check(.pending), check(.pending), check(.cancelled), check(.success), check(.skipped), check(.neutral)])
+        #expect(mixed?.title == "Some checks failed" && mixed?.counts == "1 failed, 2 running, 1 cancelled, 1 passed, 2 skipped")
+        #expect(CheckSummary([check(.failure)])?.title == "All checks failed" && CheckSummary([check(.failure)])?.counts == "1 failed")
+        #expect(CheckSummary([check(.success), check(.pending)])?.title == "Checks are still running")
+        #expect(CheckSummary([check(.success), check(.cancelled)])?.title == "Some checks were cancelled")
+        #expect(CheckSummary([check(.success), check(.skipped)])?.title == "All checks passed")
+        #expect(CheckSummary([check(.skipped)])?.counts == "1 skipped")
     }
 
     private func event(_ id: Int, _ kind: String, at time: String, _ extra: String = "") -> String {

@@ -47,6 +47,9 @@ public struct Check: Identifiable, Equatable, Sendable {
     public let url: URL?
     /// The check run to open inside the app. Nil for a commit status, which has nothing more to show.
     public let run: Run?
+    /// When it ran. A commit status and a check that has not started carry neither.
+    public let startedAt: Date?
+    public let completedAt: Date?
 
     public struct Run: Equatable, Sendable {
         public let id: Int
@@ -58,13 +61,16 @@ public struct Check: Identifiable, Equatable, Sendable {
         }
     }
 
-    public init(id: String, name: String, state: CheckState, detail: String? = nil, url: URL? = nil, run: Run? = nil) {
+    public init(id: String, name: String, state: CheckState, detail: String? = nil, url: URL? = nil, run: Run? = nil,
+                startedAt: Date? = nil, completedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.state = state
         self.detail = detail
         self.url = url
         self.run = run
+        self.startedAt = startedAt
+        self.completedAt = completedAt
     }
 }
 
@@ -81,10 +87,13 @@ struct CheckRunList: Decodable {
         let conclusion: String?
         let htmlUrl: URL?
         let app: App?
+        let startedAt: Date?
+        let completedAt: Date?
 
         var check: Check {
             Check(id: "run-\(id)", name: name, state: CheckState(status: status, conclusion: conclusion), detail: app?.name,
-                  url: htmlUrl, run: Check.Run(id: id, isActionsJob: app?.slug == CheckRunDetail.actionsSlug))
+                  url: htmlUrl, run: Check.Run(id: id, isActionsJob: app?.slug == CheckRunDetail.actionsSlug),
+                  startedAt: startedAt, completedAt: completedAt)
         }
 
     }

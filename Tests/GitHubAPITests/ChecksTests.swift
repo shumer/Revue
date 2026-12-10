@@ -6,7 +6,8 @@ import Testing
 struct ChecksTests {
     private func run(_ id: Int, _ status: String, _ conclusion: String?) -> String {
         let value = conclusion.map { "\"\($0)\"" } ?? "null"
-        return #"{"id": \#(id), "name": "job \#(id)", "status": "\#(status)", "conclusion": \#(value), "html_url": "https://github.com/octo/revue/runs/\#(id)", "app": {"name": "GitHub Actions", "slug": "github-actions"}}"#
+        let ended = conclusion == nil ? "null" : "\"2026-12-10T10:01:12Z\""
+        return #"{"id": \#(id), "name": "job \#(id)", "status": "\#(status)", "conclusion": \#(value), "html_url": "https://github.com/octo/revue/runs/\#(id)", "app": {"name": "GitHub Actions", "slug": "github-actions"}, "started_at": "2026-12-10T10:00:00Z", "completed_at": \#(ended)}"#
     }
 
     @Test func checkRunsAndStatusesBecomeOneList() async throws {
@@ -25,9 +26,11 @@ struct ChecksTests {
 
         #expect(checks.map(\.state) == [.success, .failure, .failure, .pending, .cancelled, .skipped, .neutral, .neutral, .success, .pending])
         #expect(checks.first == Check(id: "run-1", name: "job 1", state: .success, detail: "GitHub Actions",
-                                      url: URL(string: "https://github.com/octo/revue/runs/1"), run: .init(id: 1, isActionsJob: true)))
-        // A commit status has nothing to open inside the app.
-        #expect(checks.last?.run == nil)
+                                      url: URL(string: "https://github.com/octo/revue/runs/1"), run: .init(id: 1, isActionsJob: true),
+                                      startedAt: Date(timeIntervalSince1970: 1_796_896_800), completedAt: Date(timeIntervalSince1970: 1_796_896_872)))
+        // A check that is still queued has no end, and a commit status has no times and nothing to open inside the app.
+        #expect(checks[3].startedAt != nil && checks[3].completedAt == nil)
+        #expect(checks.last?.run == nil && checks.last?.startedAt == nil)
         #expect(checks.last == Check(id: "status-21", name: "ci/slow", state: .pending, detail: "Waiting", url: URL(string: "https://ci.example.com/21")))
         #expect(Set(checks.map(\.id)).count == checks.count)
         #expect(transport.requests.allSatisfy { $0.url?.query()?.contains("per_page=100") == true })

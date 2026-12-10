@@ -50,6 +50,10 @@ public enum TimelineItem: Identifiable, Equatable, Sendable {
 public struct CheckSummary: Equatable, Sendable {
     public let state: CheckState
     public let text: String
+    /// The verdict in a few words, for the head of the block: "Some checks failed".
+    public let title: String
+    /// How many ended how, the kinds that have none left out: "1 failed, 2 running, 5 passed".
+    public let counts: String
 
     /// Nil when the commit has no checks. A failure outweighs a running check, which outweighs success.
     public init?(_ checks: [Check]) {
@@ -60,16 +64,24 @@ public struct CheckSummary: Equatable, Sendable {
         if failed > 0 {
             state = .failure
             text = "\(failed) of \(checks.count) checks failed"
+            title = failed == checks.count ? "All checks failed" : "Some checks failed"
         } else if running > 0 {
             state = .pending
             text = "\(running) of \(checks.count) checks still running"
+            title = "Checks are still running"
         } else if cancelled > 0 {
             state = .cancelled
             text = "\(cancelled) of \(checks.count) checks cancelled"
+            title = "Some checks were cancelled"
         } else {
             state = .success
             text = checks.count == 1 ? "The check passed" : "All \(checks.count) checks passed"
+            title = "All checks passed"
         }
+        let passed = checks.filter { $0.state == .success }.count
+        let skipped = checks.filter { $0.state == .skipped || $0.state == .neutral }.count
+        counts = [(failed, "failed"), (running, "running"), (cancelled, "cancelled"), (passed, "passed"), (skipped, "skipped")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     }
 }
 
