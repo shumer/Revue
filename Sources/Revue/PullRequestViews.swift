@@ -31,6 +31,32 @@ extension PullRequestStatus {
     }
 }
 
+extension ReviewStanding {
+    var title: LocalizedStringKey {
+        switch self {
+        case .approved: "Approved"
+        case .changesRequested: "Changes requested"
+        case .reviewRequired: "Review required"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .approved: "checkmark"
+        case .changesRequested: "xmark"
+        case .reviewRequired: "eye"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .approved: .added
+        case .changesRequested: .red
+        case .reviewRequired: .secondary
+        }
+    }
+}
+
 struct StatusBadge: View {
     let status: PullRequestStatus
 
@@ -70,9 +96,17 @@ struct PullRequestListView: View {
                             }
                         }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.title)
-                            .fontWeight(.medium)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(item.title)
+                                .fontWeight(.medium)
+                                .lineLimit(1)
+                            if let checks = item.signals?.checks {
+                                Image(systemName: checks.systemImage)
+                                    .font(.callout)
+                                    .foregroundStyle(checks.tint)
+                                    .help(Text("Checks: \(Text(checks.title))"))
+                            }
+                        }
                         HStack(spacing: 6) {
                             if item.status != .open {
                                 Text(item.status.title).foregroundStyle(item.status.color)
@@ -83,6 +117,12 @@ struct PullRequestListView: View {
                             if let author = item.author?.login {
                                 Text(verbatim: "·")
                                 Text(author)
+                            }
+                            if let review = item.signals?.review {
+                                Text(verbatim: "·")
+                                Label(review.title, systemImage: review.systemImage)
+                                    .labelStyle(.titleAndIcon)
+                                    .foregroundStyle(review.tint)
                             }
                         }
                         .font(.callout)

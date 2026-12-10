@@ -97,14 +97,23 @@ public enum PullRequestQuery: Equatable, Sendable {
 }
 
 extension PullRequestQuery {
-    /// One page of this list. The only place that maps a query to its endpoint.
+    /// One page of this list, with the checks and the review of every row.
+    /// The only place that maps a query to its endpoint.
     public func page(_ page: Int, client: GitHubClient) async throws -> Page<PullRequestSummary> {
-        switch self {
+        let result = switch self {
         case .repository(let repository, let filter):
             try await client.pullRequests(in: repository, filter: filter, page: page)
         case .reviewRequested, .authored:
             try await client.searchPullRequests(searchText ?? "", page: page)
         }
+        // The list is worth showing without its marks, so a failure here only leaves them out.
+        guard let signals = try? await client.signals(ofPullRequests: result.items.compactMap(\.nodeID)) else { return result }
+        let items = result.items.map { item in
+            var item = item
+            item.signals = item.nodeID.flatMap { signals[$0] }
+            return item
+        }
+        return Page(items: items, hasNext: result.hasNext, pageCount: result.pageCount)
     }
 }
 

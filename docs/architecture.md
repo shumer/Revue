@@ -66,7 +66,11 @@ from a fork is created in the original with `head` as "owner:branch"; `PullReque
 repositories are offered and builds that `head`.
 
 Pull request lists come from two endpoints with different shapes (`pulls` and `search/issues`). Both are
-mapped to `PullRequestSummary` inside the client, so stores and views know one row type.
+mapped to `PullRequestSummary` inside the client, so stores and views know one row type. Neither says how
+the checks and the review stand, so `PullRequestQuery.page` follows every page with one GraphQL request
+(`nodes(ids:)` with the node ids of the rows: `statusCheckRollup`, `reviewDecision`,
+`latestOpinionatedReviews`) and puts the answer on the rows as `PullRequestSignals`. That request is
+allowed to fail: the rows then have no marks.
 
 ## State
 

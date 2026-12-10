@@ -44,6 +44,46 @@ struct PullRequestsTests {
         #expect(query.contains("q=is:pr is:open author:@me"))
     }
 
+    private func signalNode(_ id: String, decision: String, rollup: String, verdicts: [String] = []) -> String {
+        let reviews = verdicts.map { #"{"state": "\#($0)"}"# }.joined(separator: ", ")
+        return """
+        {"id": "\(id)", "reviewDecision": \(decision), "commits": {"nodes": [{"commit": {"statusCheckRollup": \(rollup)}}]},
+         "latestOpinionatedReviews": {"nodes": [\(reviews)]}}
+        """
+    }
+
+    @Test func readsChecksAndReviewOfManyPullRequestsAtOnce() async throws {
+        let nodes = [
+            signalNode("A", decision: #""APPROVED""#, rollup: #"{"state": "SUCCESS"}"#),
+            signalNode("B", decision: #""REVIEW_REQUIRED""#, rollup: #"{"state": "ERROR"}"#, verdicts: ["CHANGES_REQUESTED", "APPROVED"]),
+            signalNode("C", decision: "null", rollup: #"{"state": "EXPECTED"}"#, verdicts: ["APPROVED"]),
+            signalNode("D", decision: #""REVIEW_REQUIRED""#, rollup: "null"),
+            signalNode("E", decision: "null", rollup: "null"),
+            // A node the token cannot see, and one that is not a pull request.
+            "null", "{}"
+        ].joined(separator: ", ")
+        let transport = StubTransport(replies: ["/graphql": .init(body: #"{"data": {"nodes": [\#(nodes)]}}"#)])
+        let signals = try await GitHubClient(token: "t", transport: transport).signals(ofPullRequests: ["A", "B", "C", "D", "E", "F", "G"])
+
+        #expect(signals["A"] == PullRequestSignals(checks: .success, review: .approved))
+        #expect(signals["B"] == PullRequestSignals(checks: .failure, review: .changesRequested))
+        #expect(signals["C"] == PullRequestSignals(checks: .pending, review: .approved))
+        #expect(signals["D"] == PullRequestSignals(checks: nil, review: .reviewRequired))
+        #expect(signals["E"] == PullRequestSignals(checks: nil, review: nil))
+        #expect(signals.count == 5)
+        let body = try #require(transport.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(body.contains(#""ids":["A","B","C","D","E","F","G"]"#))
+    }
+
+    @Test func signalsOfNothingAskNothingAndAFailureIsAnError() async throws {
+        let transport = StubTransport(replies: ["/graphql": .init(body: #"{"errors": [{"message": "Forbidden"}]}"#)])
+        let client = GitHubClient(token: "t", transport: transport)
+
+        #expect(try await client.signals(ofPullRequests: []).isEmpty)
+        #expect(transport.requests.isEmpty)
+        await #expect(throws: GitHubError.graphQL(message: "Forbidden")) { try await client.signals(ofPullRequests: ["A"]) }
+    }
+
     @Test func loadsOnePullRequestWithMergeability() async throws {
         let extra = #", "commits": 3, "additions": 10, "deletions": 2, "changed_files": 4, "mergeable": null, "mergeable_state": "unknown""#
         let transport = StubTransport(replies: ["/repos/octo/revue/pulls/7": .init(body: pullJSON(extra: extra))])

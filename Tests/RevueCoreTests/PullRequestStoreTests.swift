@@ -296,4 +296,30 @@ struct PullRequestStoreTests {
         #expect(transport.requests.last?.url?.path == "/repos/octo/revue/pulls")
         #expect(transport.requests.last?.url?.query()?.contains("state=closed") == true)
     }
+
+    @Test func listRowsCarryChecksAndReviewAndSurviveWithoutThem() async {
+        let pull = """
+        [{"number": 7, "node_id": "PR_7", "title": "Add pager", "state": "open", "draft": false, "user": {"login": "octo"}, "body": null,
+          "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z", "merged_at": null,
+          "html_url": "https://github.com/octo/revue/pull/7", "labels": [],
+          "head": {"ref": "pager", "sha": "abc", "label": "octo:pager"}, "base": {"ref": "main", "sha": "def", "label": "octo:main"}}]
+        """
+        let signals = """
+        {"data": {"nodes": [{"id": "PR_7", "reviewDecision": "APPROVED",
+          "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}, "latestOpinionatedReviews": {"nodes": []}}]}}
+        """
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/pulls": [.init(body: pull)],
+            "/graphql": [.init(body: signals), .init(status: 502, body: "{}")]
+        ])
+        let list = PagedStore(query: PullRequestQuery.repository("octo/revue", .open), client: GitHubClient(token: "t", transport: transport))
+
+        await list.reload()
+        #expect(list.items.first?.signals == PullRequestSignals(checks: .failure, review: .approved))
+
+        // The second request for the marks fails: the list still shows, without them.
+        await list.reload()
+        #expect(list.items.count == 1 && list.state.value != nil)
+        #expect(list.items.first?.signals == nil)
+    }
 }

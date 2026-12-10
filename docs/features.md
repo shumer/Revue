@@ -94,7 +94,10 @@ Three tabs: Code, Commits, Pull requests.
   history of a file.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
   paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
-  last update.
+  last update. Next to the title is a mark for the checks of the last commit (passed, failed, running;
+  nothing when the commit has none), and after the author where the review stands: approved, changes
+  requested or review required. The marks of a whole page come in one extra request; when it fails the
+  list shows without them. The two queues in the sidebar show the same.
   - **New pull request...**: where the changes come from and where they go, each a repository and a branch,
     then a title, a description and "Create as draft". The repositories offered are the original, the
     repository on screen when it is a fork, and your own fork of it. Opened from a fork, or when you have a

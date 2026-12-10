@@ -46,10 +46,17 @@ public struct PullRequestSummary: Hashable, Identifiable, Sendable {
     public let author: Owner?
     public let updatedAt: Date
     public let labels: [IssueLabel]
+    /// The id GraphQL knows the pull request by.
+    public let nodeID: String?
+    /// The checks and the review. They come from a second request, so a row can be without them.
+    public var signals: PullRequestSignals?
 
     public var id: PullRequestRef { ref }
 
-    public init(ref: PullRequestRef, title: String, status: PullRequestStatus, author: Owner?, updatedAt: Date, labels: [IssueLabel] = []) {
+    public init(ref: PullRequestRef, title: String, status: PullRequestStatus, author: Owner?, updatedAt: Date, labels: [IssueLabel] = [],
+                nodeID: String? = nil, signals: PullRequestSignals? = nil) {
+        self.nodeID = nodeID
+        self.signals = signals
         self.ref = ref
         self.title = title
         self.status = status
@@ -74,6 +81,7 @@ public struct PullRequest: Decodable, Equatable, Sendable {
     }
 
     public let number: Int
+    public let nodeId: String?
     public let title: String
     public let state: String
     public let draft: Bool?
@@ -103,7 +111,7 @@ public struct PullRequest: Decodable, Equatable, Sendable {
 
     func summary(in repository: String) -> PullRequestSummary {
         PullRequestSummary(ref: PullRequestRef(repository: repository, number: number), title: title, status: status, author: user,
-                           updatedAt: updatedAt, labels: labels)
+                           updatedAt: updatedAt, labels: labels, nodeID: nodeId)
     }
 }
 
@@ -114,6 +122,7 @@ struct PullRequestSearchItem: Decodable, Sendable {
     }
 
     let number: Int
+    let nodeId: String?
     let title: String
     let state: String
     let draft: Bool?
@@ -128,7 +137,7 @@ struct PullRequestSearchItem: Decodable, Sendable {
         let repository = repositoryUrl.pathComponents.suffix(2).joined(separator: "/")
         return PullRequestSummary(ref: PullRequestRef(repository: repository, number: number), title: title,
                                   status: PullRequestStatus(state: state, draft: draft, isMerged: pullRequest?.mergedAt != nil),
-                                  author: user, updatedAt: updatedAt, labels: labels)
+                                  author: user, updatedAt: updatedAt, labels: labels, nodeID: nodeId)
     }
 }
 
