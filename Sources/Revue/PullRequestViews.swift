@@ -124,6 +124,21 @@ struct PullRequestListView: View {
                                     .labelStyle(.titleAndIcon)
                                     .foregroundStyle(review.tint)
                             }
+                            if let signals = item.signals, signals.comments > 0 {
+                                Text(verbatim: "·")
+                                Label("\(signals.comments)", systemImage: "bubble.left")
+                                    .labelStyle(.titleAndIcon)
+                                    .monospacedDigit()
+                                    .help(signals.comments == 1 ? "1 comment" : "\(signals.comments) comments")
+                                // Threads on lines still waiting for an answer or a fix are what a reviewer comes back for.
+                                if signals.openThreads > 0 {
+                                    Label(signals.openThreads == 1 ? "1 open thread" : "\(signals.openThreads) open threads",
+                                          systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                                        .labelStyle(.titleAndIcon)
+                                        .foregroundStyle(Color.caution)
+                                        .help("Threads on lines of the diff that are not resolved")
+                                }
+                            }
                         }
                         .font(.callout)
                         .foregroundStyle(.secondary)

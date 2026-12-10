@@ -71,7 +71,7 @@ Pull request lists come from two endpoints with different shapes (`pulls` and `s
 mapped to `PullRequestSummary` inside the client, so stores and views know one row type. Neither says how
 the checks and the review stand, so `PullRequestQuery.page` follows every page with one GraphQL request
 (`nodes(ids:)` with the node ids of the rows: `statusCheckRollup`, `reviewDecision`,
-`latestOpinionatedReviews`) and puts the answer on the rows as `PullRequestSignals`. That request is
+`latestOpinionatedReviews`, `totalCommentsCount`, `reviewThreads`) and puts the answer on the rows as `PullRequestSignals`. That request is
 allowed to fail: the rows then have no marks.
 
 ## State

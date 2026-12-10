@@ -44,17 +44,18 @@ struct PullRequestsTests {
         #expect(query.contains("q=is:pr is:open author:@me"))
     }
 
-    private func signalNode(_ id: String, decision: String, rollup: String, verdicts: [String] = []) -> String {
+    private func signalNode(_ id: String, decision: String, rollup: String, verdicts: [String] = [], talk: String = "") -> String {
         let reviews = verdicts.map { #"{"state": "\#($0)"}"# }.joined(separator: ", ")
         return """
         {"id": "\(id)", "reviewDecision": \(decision), "commits": {"nodes": [{"commit": {"statusCheckRollup": \(rollup)}}]},
-         "latestOpinionatedReviews": {"nodes": [\(reviews)]}}
+         "latestOpinionatedReviews": {"nodes": [\(reviews)]}\(talk)}
         """
     }
 
     @Test func readsChecksAndReviewOfManyPullRequestsAtOnce() async throws {
         let nodes = [
-            signalNode("A", decision: #""APPROVED""#, rollup: #"{"state": "SUCCESS"}"#),
+            signalNode("A", decision: #""APPROVED""#, rollup: #"{"state": "SUCCESS"}"#,
+                       talk: #", "totalCommentsCount": 7, "reviewThreads": {"nodes": [{"isResolved": true}, {"isResolved": false}, {"isResolved": false}]}"#),
             signalNode("B", decision: #""REVIEW_REQUIRED""#, rollup: #"{"state": "ERROR"}"#, verdicts: ["CHANGES_REQUESTED", "APPROVED"]),
             signalNode("C", decision: "null", rollup: #"{"state": "EXPECTED"}"#, verdicts: ["APPROVED"]),
             signalNode("D", decision: #""REVIEW_REQUIRED""#, rollup: "null"),
@@ -65,7 +66,11 @@ struct PullRequestsTests {
         let transport = StubTransport(replies: ["/graphql": .init(body: #"{"data": {"nodes": [\#(nodes)]}}"#)])
         let signals = try await GitHubClient(token: "t", transport: transport).signals(ofPullRequests: ["A", "B", "C", "D", "E", "F", "G"])
 
-        #expect(signals["A"] == PullRequestSignals(checks: .success, review: .approved))
+        #expect(signals["A"] == PullRequestSignals(checks: .success, review: .approved, comments: 7, openThreads: 2))
+        // Counts GitHub leaves out are zero, not an error.
+        #expect(signals["B"]?.comments == 0 && signals["B"]?.openThreads == 0)
+        let sent = try #require(transport.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(sent.contains("totalCommentsCount") && sent.contains("reviewThreads(first: 100)"))
         #expect(signals["B"] == PullRequestSignals(checks: .failure, review: .changesRequested))
         #expect(signals["C"] == PullRequestSignals(checks: .pending, review: .approved))
         #expect(signals["D"] == PullRequestSignals(checks: nil, review: .reviewRequired))
