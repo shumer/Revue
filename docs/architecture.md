@@ -51,7 +51,9 @@ and `unresolveReviewThread`. Threads are read with the GraphQL `reviewThreads` c
 Pull request actions: `POST repos/{repo}/pulls`, `PATCH repos/{repo}/pulls/{number}` (state),
 `PUT repos/{repo}/pulls/{number}/merge` (with the head `sha`), `DELETE repos/{repo}/git/refs/heads/{branch}`,
 `POST` and `DELETE repos/{repo}/pulls/{number}/requested_reviewers`. Reads for them: `repos/{repo}` (allowed
-merge methods) and `repos/{repo}/assignees` (who can review).
+merge methods, and the `parent` of a fork) and `repos/{repo}/assignees` (who can review). A pull request
+from a fork is created in the original with `head` as "owner:branch"; `PullRequestRules` decides which
+repositories are offered and builds that `head`.
 
 Pull request lists come from two endpoints with different shapes (`pulls` and `search/issues`). Both are
 mapped to `PullRequestSummary` inside the client, so stores and views know one row type.

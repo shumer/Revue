@@ -155,56 +155,141 @@ public final class PullRequestStore {
 
 public enum PullRequestRules {
     /// Why a pull request cannot be created yet, or nil when it can.
-    public static func createProblem(title: String, head: String?, base: String?) -> String? {
+    public static func createProblem(title: String, head: String?, base: String?, sameRepository: Bool) -> String? {
         guard let head, let base else { return "Choose the branch with the changes and the branch they go into." }
-        if head == base { return "The two branches are the same; there is nothing to merge." }
+        // Across a fork the same name is normal: "main" of the fork into "main" of the original.
+        if sameRepository, head == base { return "The two branches are the same; there is nothing to merge." }
         if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the pull request a title." }
         return nil
     }
+
+    /// The repositories a pull request can go between, the original first: the original, the repository on
+    /// screen when it is a fork, and the user's own fork.
+    public static func candidates(current: RepositoryFamily, viewerFork: RepositoryFamily?) -> [Repository] {
+        let root = current.parent ?? current.repository
+        var result = [root]
+        if current.repository.id != root.id { result.append(current.repository) }
+        // Only a fork of this very repository counts; a repository that merely shares the name does not.
+        if let fork = viewerFork, fork.parent?.id == root.id, !result.contains(where: { $0.id == fork.repository.id }) {
+            result.append(fork.repository)
+        }
+        return result
+    }
+
+    /// What GitHub wants as `head`: the bare branch inside one repository, "owner:branch" from a fork.
+    public static func head(branch: String, source: Repository, target: Repository) -> String {
+        source.id == target.id ? branch : "\(source.owner.login):\(branch)"
+    }
 }
 
-/// The form for a new pull request in one repository.
+/// The form for a new pull request: inside one repository, or from a fork into the original.
 @MainActor
 @Observable
 public final class NewPullRequestStore {
+    /// The repository the form was opened from.
     public let repository: Repository
-    public private(set) var branches: Loadable<[String]> = .idle
-    public var base: String?
+    /// The repositories to choose from, the original first.
+    public private(set) var repositories: Loadable<[Repository]> = .idle
+    public private(set) var source: Repository
+    public private(set) var target: Repository
+    public private(set) var sourceBranches: Loadable<[String]> = .idle
+    public private(set) var targetBranches: Loadable<[String]> = .idle
     public var head: String?
+    public var base: String?
     public var title = ""
     public var body = ""
     public var draft = false
     public let sender = ChangeSender()
 
     private let client: GitHubClient
+    private let viewer: String?
 
-    public init(repository: Repository, client: GitHubClient) {
+    /// `viewer` is the login of the account in use; its fork of the repository is offered as a source.
+    public init(repository: Repository, viewer: String?, client: GitHubClient) {
         self.repository = repository
+        self.viewer = viewer
         self.client = client
+        source = repository
+        target = repository
         base = repository.defaultBranch
     }
 
     public var problem: String? {
-        PullRequestRules.createProblem(title: title, head: head, base: base)
+        PullRequestRules.createProblem(title: title, head: head, base: base, sameRepository: source.id == target.id)
     }
 
-    /// The first 100 branches; a repository with more needs the name typed on GitHub.
-    public func loadBranches() async {
-        branches = .loading
+    /// Finds the original and the forks, then loads the branches. Changes go from a fork into the original by default.
+    public func load() async {
+        repositories = .loading
         do {
-            branches = .loaded(try await client.branches(of: repository, page: 1).items.map(\.name))
+            let current = try await client.repositoryFamily(of: repository.fullName)
+            let root = current.parent ?? current.repository
+            var viewerFork: RepositoryFamily?
+            if let viewer, viewer != root.owner.login, viewer != repository.owner.login {
+                // Losing this error is right: most people have no fork, and a 404 here means exactly that.
+                viewerFork = try? await client.repositoryFamily(of: "\(viewer)/\(root.name)")
+            }
+            let all = PullRequestRules.candidates(current: current, viewerFork: viewerFork)
+            repositories = .loaded(all)
+            target = root
+            source = all.first { $0.id != root.id } ?? root
+            base = root.defaultBranch
+            head = nil
         } catch {
-            branches = .failed(error)
+            repositories = .failed(error)
+            return
+        }
+        async let sourceLoad: Void = loadSourceBranches()
+        async let targetLoad: Void = loadTargetBranches()
+        _ = await (sourceLoad, targetLoad)
+    }
+
+    public func select(source repository: Repository) async {
+        guard repository.id != source.id else { return }
+        source = repository
+        head = nil
+        await loadSourceBranches()
+    }
+
+    public func select(target repository: Repository) async {
+        guard repository.id != target.id else { return }
+        target = repository
+        base = repository.defaultBranch
+        await loadTargetBranches()
+    }
+
+    private func loadSourceBranches() async {
+        let repository = source
+        sourceBranches = .loading
+        let result = await branchNames(of: repository)
+        if repository.id == source.id { sourceBranches = result }
+    }
+
+    private func loadTargetBranches() async {
+        let repository = target
+        targetBranches = .loading
+        let result = await branchNames(of: repository)
+        if repository.id == target.id { targetBranches = result }
+    }
+
+    /// The first 100 branches; a repository with more needs the pull request opened on GitHub.
+    private func branchNames(of repository: Repository) async -> Loadable<[String]> {
+        do {
+            return .loaded(try await client.branches(of: repository, page: 1).items.map(\.name))
+        } catch {
+            return .failed(error)
         }
     }
 
-    /// Creates the pull request and returns where it is, or nil when GitHub refused.
+    /// Creates the pull request in the target repository and returns where it is, or nil when GitHub refused.
     public func create() async -> PullRequestRef? {
         guard problem == nil, let head, let base else { return nil }
         let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        let new = NewPullRequest(title: title.trimmingCharacters(in: .whitespaces), head: head, base: base,
+        let new = NewPullRequest(title: title.trimmingCharacters(in: .whitespaces),
+                                 head: PullRequestRules.head(branch: head, source: source, target: target), base: base,
                                  body: text.isEmpty ? nil : text, draft: draft)
-        let created = await sender.run { try await self.client.createPullRequest(new, in: self.repository.fullName) }
-        return created.map { PullRequestRef(repository: repository.fullName, number: $0.number) }
+        let target = target
+        let created = await sender.run { try await self.client.createPullRequest(new, in: target.fullName) }
+        return created.map { PullRequestRef(repository: target.fullName, number: $0.number) }
     }
 }

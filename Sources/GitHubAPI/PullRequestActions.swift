@@ -21,10 +21,24 @@ public struct MergeSettings: Decodable, Equatable, Sendable {
     }
 }
 
+/// A repository together with the one it was forked from.
+public struct RepositoryFamily: Decodable, Equatable, Sendable {
+    public let repository: Repository
+    /// Nil for a repository that is not a fork.
+    public let parent: Repository?
+
+    private enum CodingKeys: String, CodingKey { case parent }
+
+    public init(from decoder: any Decoder) throws {
+        repository = try Repository(from: decoder)
+        parent = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Repository.self, forKey: .parent)
+    }
+}
+
 /// What a new pull request is made of.
 public struct NewPullRequest: Encodable, Equatable, Sendable {
     public let title: String
-    /// The branch with the changes.
+    /// The branch with the changes. "owner:branch" when it lives in a fork.
     public let head: String
     /// The branch the changes go into.
     public let base: String
@@ -49,6 +63,11 @@ extension GitHubClient {
     public func setOpen(_ open: Bool, pullRequest ref: PullRequestRef) async throws -> PullRequest {
         struct Payload: Encodable { let state: String }
         return try await send(.patch, "repos/\(ref.repository)/pulls/\(ref.number)", body: Payload(state: open ? "open" : "closed"))
+    }
+
+    /// A repository with its parent, to find where a fork's pull requests go.
+    public func repositoryFamily(of repository: String) async throws -> RepositoryFamily {
+        try await get("repos/\(repository)").value
     }
 
     public func mergeSettings(of repository: String) async throws -> MergeSettings {

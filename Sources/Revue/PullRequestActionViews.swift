@@ -221,28 +221,30 @@ struct NewPullRequestSheet: View {
     private let onCreated: (PullRequestRef) async -> Void
     @Environment(\.dismiss) private var dismiss
 
-    init(repository: Repository, client: GitHubClient, onCreated: @escaping (PullRequestRef) async -> Void) {
-        _store = ViewState(initialValue: NewPullRequestStore(repository: repository, client: client))
+    init(repository: Repository, viewer: String?, client: GitHubClient, onCreated: @escaping (PullRequestRef) async -> Void) {
+        _store = ViewState(initialValue: NewPullRequestStore(repository: repository, viewer: viewer, client: client))
         self.onCreated = onCreated
     }
 
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 12) {
-            Text("New pull request in \(store.repository.fullName)").font(.headline)
-            switch store.branches {
+            Text("New pull request").font(.headline)
+            switch store.repositories {
             case .idle, .loading:
                 ProgressView().controlSize(.small)
             case .failed(let error):
-                ErrorStateView(error: error) { await store.loadBranches() }
-            case .loaded(let branches):
-                HStack {
-                    branchPicker("Changes from", selection: $store.head, branches: branches)
-                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                    branchPicker("Into", selection: $store.base, branches: branches)
+                ErrorStateView(error: error) { await store.load() }
+            case .loaded(let repositories):
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                    side("Changes from", repositories: repositories, repository: store.source, branches: store.sourceBranches,
+                         branch: $store.head) { await store.select(source: $0) }
+                    side("Into", repositories: repositories, repository: store.target, branches: store.targetBranches,
+                         branch: $store.base) { await store.select(target: $0) }
                 }
-                if branches.count == 100 {
-                    Text("Only the first 100 branches are listed.").font(.caption).foregroundStyle(.secondary)
+                if repositories.count == 1 {
+                    Text("This repository is not a fork and you have no fork of it, so both branches are in \(store.repository.fullName).")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             TextField("Title", text: $store.title)
@@ -274,14 +276,36 @@ struct NewPullRequestSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 560)
-        .task { await store.loadBranches() }
+        .frame(width: 620)
+        .task { await store.load() }
     }
 
-    private func branchPicker(_ title: LocalizedStringKey, selection: Binding<String?>, branches: [String]) -> some View {
-        Picker(title, selection: selection) {
-            Text("Choose a branch").tag(String?.none)
-            ForEach(branches, id: \.self) { Text($0).tag(String?.some($0)) }
+    /// One row of the form: which repository and which branch in it.
+    private func side(_ title: LocalizedStringKey, repositories: [Repository], repository: Repository, branches: Loadable<[String]>,
+                      branch: Binding<String?>, select: @escaping (Repository) async -> Void) -> some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary)
+            Picker("Repository", selection: Binding(get: { repository.id }, set: { id in
+                guard let chosen = repositories.first(where: { $0.id == id }) else { return }
+                Task { await select(chosen) }
+            })) {
+                ForEach(repositories) { Text($0.fullName).tag($0.id) }
+            }
+            .labelsHidden()
+            .disabled(repositories.count == 1)
+            switch branches {
+            case .idle, .loading:
+                ProgressView().controlSize(.small)
+            case .failed(let error):
+                Text(ErrorText.describe(error)).font(.caption).foregroundStyle(.red).lineLimit(2)
+            case .loaded(let names):
+                Picker("Branch", selection: branch) {
+                    Text("Choose a branch").tag(String?.none)
+                    ForEach(names, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+                .labelsHidden()
+                .help(names.count == 100 ? "Only the first 100 branches are listed" : "Branch")
+            }
         }
     }
 }

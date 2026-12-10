@@ -56,9 +56,13 @@ Three tabs: Code, Commits, Pull requests.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
   paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
   last update.
-  - **New pull request...**: the branch with the changes, the branch they go into (the default branch to
-    start with), a title, a description and "Create as draft". The first 100 branches are listed. After
-    creation the open list reloads with the new pull request on top. A fork as the source is not supported.
+  - **New pull request...**: where the changes come from and where they go, each a repository and a branch,
+    then a title, a description and "Create as draft". The repositories offered are the original, the
+    repository on screen when it is a fork, and your own fork of it. Opened from a fork, or when you have a
+    fork, the form starts as "fork into original", with the original's default branch as the target; both
+    sides can be changed. Without any fork both branches are in the same repository. The first 100 branches
+    of each repository are listed. The new pull request opens as soon as GitHub created it. Forks that
+    belong to an organization or were renamed are not found; open the fork itself in that case.
 - **Toolbar**: star, branch picker (first 100 branches), open the current file or repository on GitHub.
 
 ## Commit

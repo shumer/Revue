@@ -106,24 +106,38 @@ struct PullRequestActionsStoreTests {
         #expect(store.reviewerCandidates.error != nil)
     }
 
-    @Test func newPullRequestRules() {
-        #expect(PullRequestRules.createProblem(title: "T", head: nil, base: "main") != nil)
-        #expect(PullRequestRules.createProblem(title: "T", head: "main", base: "main") != nil)
-        #expect(PullRequestRules.createProblem(title: "  ", head: "a", base: "main") != nil)
-        #expect(PullRequestRules.createProblem(title: "T", head: "a", base: "main") == nil)
+    private func repoJSON(_ id: Int, _ fullName: String, fork: Bool = false, parent: String? = nil, branch: String = "main") -> String {
+        let name = fullName.split(separator: "/").last.map(String.init) ?? ""
+        let owner = fullName.split(separator: "/").first.map(String.init) ?? ""
+        return """
+        {"id": \(id), "name": "\(name)", "full_name": "\(fullName)", "owner": {"login": "\(owner)"}, "private": false,
+         "default_branch": "\(branch)", "fork": \(fork), "archived": false, "html_url": "https://github.com/\(fullName)"\(parent.map { ", \"parent\": \($0)" } ?? "")}
+        """
     }
 
-    @Test func newPullRequestIsCreatedOnlyWhenValid() async throws {
+    private let branches = StubTransport.Reply(body: #"[{"name": "main", "commit": {"sha": "1"}}, {"name": "pager", "commit": {"sha": "2"}}]"#)
+
+    @Test func newPullRequestRules() {
+        #expect(PullRequestRules.createProblem(title: "T", head: nil, base: "main", sameRepository: true) != nil)
+        #expect(PullRequestRules.createProblem(title: "T", head: "main", base: "main", sameRepository: true) != nil)
+        #expect(PullRequestRules.createProblem(title: "T", head: "main", base: "main", sameRepository: false) == nil)
+        #expect(PullRequestRules.createProblem(title: "  ", head: "a", base: "main", sameRepository: true) != nil)
+        #expect(PullRequestRules.createProblem(title: "T", head: "a", base: "main", sameRepository: true) == nil)
+    }
+
+    @Test func insideOneRepositoryNothingChanges() async throws {
         let transport = StubTransport(sequences: [
-            "/repos/octo/revue/branches": [.init(body: #"[{"name": "main", "commit": {"sha": "1"}}, {"name": "pager", "commit": {"sha": "2"}}]"#)],
+            "/repos/octo/revue": [.init(body: repoJSON(1, "octo/revue"))],
+            "/repos/octo/revue/branches": [branches],
             "/repos/octo/revue/pulls": [.init(status: 422, body: #"{"message": "No commits between main and pager"}"#), .init(status: 201, body: pullJSON())]
         ])
-        let store = NewPullRequestStore(repository: repository, client: GitHubClient(token: "t", transport: transport))
-        await store.loadBranches()
-        #expect(store.branches.value == ["main", "pager"] && store.base == "main")
+        let store = NewPullRequestStore(repository: repository, viewer: "octo", client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+        #expect(store.repositories.value?.map(\.fullName) == ["octo/revue"])
+        #expect(store.sourceBranches.value == ["main", "pager"] && store.base == "main" && store.head == nil)
 
         #expect(await store.create() == nil)
-        #expect(transport.requests.count == 1)
+        #expect(!transport.requests.contains { $0.httpMethod == "POST" })
 
         store.head = "pager"
         store.title = " Add pager "
@@ -134,6 +148,68 @@ struct PullRequestActionsStoreTests {
         #expect(await store.create() == PullRequestRef(repository: "octo/revue", number: 7))
         let body = try #require(transport.requests.last?.httpBody)
         let sent = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(sent["title"] as? String == "Add pager" && sent["body"] == nil && sent["draft"] as? Bool == false)
+        #expect(sent["title"] as? String == "Add pager" && sent["head"] as? String == "pager" && sent["body"] == nil)
+    }
+
+    @Test func fromAForkOnScreenThePullRequestGoesToTheOriginal() async throws {
+        let fork = Repository(id: 2, name: "revue", fullName: "me/revue", owner: Owner(login: "me"), fork: true,
+                              htmlUrl: URL(string: "https://github.com/me/revue")!)
+        let transport = StubTransport(sequences: [
+            "/repos/me/revue": [.init(body: repoJSON(2, "me/revue", fork: true, parent: repoJSON(1, "octo/revue", branch: "develop")))],
+            "/repos/me/revue/branches": [branches],
+            "/repos/octo/revue/branches": [.init(body: #"[{"name": "develop", "commit": {"sha": "1"}}]"#)],
+            "/repos/octo/revue/pulls": [.init(status: 201, body: pullJSON())]
+        ])
+        let store = NewPullRequestStore(repository: fork, viewer: "me", client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+
+        #expect(store.repositories.value?.map(\.fullName) == ["octo/revue", "me/revue"])
+        #expect(store.source.fullName == "me/revue" && store.target.fullName == "octo/revue")
+        #expect(store.base == "develop" && store.targetBranches.value == ["develop"])
+
+        store.head = "main"
+        store.title = "Sync"
+        #expect(await store.create() == PullRequestRef(repository: "octo/revue", number: 7))
+        let request = try #require(transport.requests.last)
+        #expect(request.url?.path == "/repos/octo/revue/pulls")
+        let data = try #require(request.httpBody)
+        let sent = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(sent["head"] as? String == "me:main" && sent["base"] as? String == "develop")
+    }
+
+    @Test func fromTheOriginalTheViewersForkIsOfferedAndCanBeSwapped() async {
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue": [.init(body: repoJSON(1, "octo/revue"))],
+            "/repos/me/revue": [.init(body: repoJSON(2, "me/revue", fork: true, parent: repoJSON(1, "octo/revue")))],
+            "/repos/me/revue/branches": [branches],
+            "/repos/octo/revue/branches": [branches]
+        ])
+        let store = NewPullRequestStore(repository: repository, viewer: "me", client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+        #expect(store.repositories.value?.map(\.fullName) == ["octo/revue", "me/revue"])
+        #expect(store.source.fullName == "me/revue" && store.target.fullName == "octo/revue")
+
+        store.head = "pager"
+        await store.select(source: repository)
+        #expect(store.source.fullName == "octo/revue" && store.head == nil)
+        store.head = "main"
+        store.title = "T"
+        #expect(store.problem != nil)
+    }
+
+    @Test func aRepositoryWithTheSameNameThatIsNotAForkIsIgnored() async {
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue": [.init(body: repoJSON(1, "octo/revue"))],
+            "/repos/me/revue": [.init(body: repoJSON(9, "me/revue"))],
+            "/repos/octo/revue/branches": [branches]
+        ])
+        let store = NewPullRequestStore(repository: repository, viewer: "me", client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+        #expect(store.repositories.value?.map(\.fullName) == ["octo/revue"])
+
+        let missing = StubTransport(sequences: ["/repos/octo/revue": [.init(status: 404, body: #"{"message": "Not Found"}"#)]])
+        let failed = NewPullRequestStore(repository: repository, viewer: "me", client: GitHubClient(token: "t", transport: missing))
+        await failed.load()
+        #expect(failed.repositories.error != nil && failed.sourceBranches.value == nil)
     }
 }
