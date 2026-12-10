@@ -144,7 +144,16 @@ jobs:
         run: |
           gh release view "$TAG" --json body -q .body | sed '/<!-- revue-install -->/,$d' > notes.md
           ./scripts/install-notes.sh "${{ steps.package.outputs.name }}" >> notes.md
-          gh release edit "$TAG" --notes-file notes.md
+          # GitHub now and then answers 500 to an edit, also to one it has applied. Neither is a reason
+          # to fail a release that is built, notarised and attached: look whether the notes are there,
+          # and try again when they are not.
+          for attempt in 1 2 3 4; do
+            if gh release edit "$TAG" --notes-file notes.md; then exit 0; fi
+            sleep 15
+            if gh release view "$TAG" --json body -q .body | grep -qF '<!-- revue-install -->'; then exit 0; fi
+          done
+          echo "::error::The install notes could not be written to the release."
+          exit 1
 
       - name: Keep the build of a dry run
         if: github.event_name == 'workflow_dispatch'
