@@ -44,12 +44,12 @@ Three tabs: Code, Commits, Pull requests.
     GitHub.
   - Cmd+F searches inside the open file.
   - **Blame** (text files): every line with the commit that last changed it: date, author and the first
-    line of the message, written once per run of lines from the same commit. A click opens the commit on
-    GitHub. Lines wrap here instead of scrolling sideways.
-  - **History**: the commits that changed the open file on the selected branch, newest first, paged, each
-    with a link to GitHub. Works for any file, also images and binaries.
+    line of the message, written once per run of lines from the same commit. A click opens the commit.
+    Lines wrap here instead of scrolling sideways.
+  - **History**: the commits that changed the open file on the selected branch, newest first, paged.
+    Works for any file, also images and binaries.
   - Very large repositories come back from GitHub truncated; the tree says so.
-- **Commits**: the history of the selected branch, 50 at a time, each with a link to the commit on GitHub.
+- **Commits**: the history of the selected branch, 50 at a time.
 - **Pull requests**: the pull requests of the repository, Open, Closed or All, most recently updated first,
   paged. A row shows the status (open, draft, merged, closed), number, author, up to three labels and the
   last update.
@@ -57,6 +57,17 @@ Three tabs: Code, Commits, Pull requests.
     start with), a title, a description and "Create as draft". The first 100 branches are listed. After
     creation the open list reloads with the new pull request on top. A fork as the source is not supported.
 - **Toolbar**: star, branch picker (first 100 branches), open the current file or repository on GitHub.
+
+## Commit
+
+Opens from any commit row (branch history, file history, pull request commits) and from blame, with Back to
+return.
+
+- The title and the rest of the message, author, date, full sha, added and removed lines, and a note when it
+  is a merge commit.
+- The changed files and the unified diff of the selected one, the same view as in a pull request but
+  read-only: a commit takes no comments here. GitHub sends the first 300 files of a commit.
+- Toolbar: open on GitHub.
 
 ## Pull request
 
@@ -68,7 +79,7 @@ Opens from any pull request list and takes the whole right side, with Back to re
 - **Conversation**: the description, then comments and submitted reviews in the order they happened. Approvals
   and change requests are marked. A review that only carries inline comments is not shown here; it belongs
   to the diff. The first 30 comments and 30 reviews are loaded.
-- **Commits**: the commits of the pull request (first 30), each with a link to GitHub.
+- **Commits**: the commits of the pull request (first 30).
 - **Files changed**: the list of changed files (added and removed lines, unresolved threads) and the unified
   diff of the selected one, with line numbers on both sides and syntax highlighting. A file GitHub sends
   no diff for (binary, only renamed, too large) says so. The first 1000 files are loaded.

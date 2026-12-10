@@ -20,7 +20,7 @@ struct BlameView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines) { line in
-                        BlameLineRow(line: line, text: colored.flatMap { $0.indices.contains(line.id - 1) ? $0[line.id - 1] : nil })
+                        BlameLineRow(line: line, repository: browser.repository.fullName, text: colored.flatMap { $0.indices.contains(line.id - 1) ? $0[line.id - 1] : nil })
                     }
                 }
             }
@@ -35,9 +35,8 @@ struct BlameView: View {
 
 struct BlameLineRow: View {
     let line: BlameLine
+    let repository: String
     let text: AttributedString?
-
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -66,9 +65,7 @@ struct BlameLineRow: View {
     @ViewBuilder
     private var annotation: some View {
         if line.startsRange, let commit = line.commit {
-            Button {
-                openURL(commit.url)
-            } label: {
+            NavigationLink(value: Route.commit(CommitRef(repository: repository, sha: commit.oid))) {
                 HStack(spacing: 6) {
                     Text(commit.committedDate.formatted(.dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits)))
                         .foregroundStyle(.secondary)
@@ -86,7 +83,7 @@ struct BlameLineRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("\(commit.messageHeadline)\n\(commit.authorName), \(commit.committedDate.formatted(date: .abbreviated, time: .shortened))\n\(String(commit.oid.prefix(7))). Click to open the commit on GitHub.")
+            .help("\(commit.messageHeadline)\n\(commit.authorName), \(commit.committedDate.formatted(date: .abbreviated, time: .shortened))\n\(String(commit.oid.prefix(7))). Click to open the commit.")
         } else {
             Color.clear.frame(height: 1)
         }
@@ -96,14 +93,16 @@ struct BlameLineRow: View {
 /// The commits that changed one file, newest first.
 struct FileHistoryView: View {
     @ViewState private var store: PagedStore<FileHistoryQuery, CommitSummary>
+    private let repository: String
 
     init(repository: Repository, query: FileHistoryQuery, client: GitHubClient) {
+        self.repository = repository.fullName
         _store = ViewState(initialValue: PagedStore(repository: repository, query: query, client: client))
     }
 
     var body: some View {
         PagedList(store: store, emptyText: "No commits changed this file on this branch.") { commit in
-            CommitRow(commit: commit)
+            CommitRow(commit: commit, repository: repository)
         }
         .task { await store.reload() }
     }

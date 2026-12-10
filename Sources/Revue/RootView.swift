@@ -83,6 +83,8 @@ struct RootView: View {
                 RepositoryView(repository: repository, client: client, repositoryList: repositoryList)
             case .pullRequest(let ref):
                 PullRequestView(ref: ref, client: client)
+            case .commit(let ref):
+                CommitView(ref: ref, client: client)
             }
         }
     }

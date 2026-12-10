@@ -6,6 +6,7 @@ import SwiftUI
 enum Route: Hashable {
     case repository(Repository)
     case pullRequest(PullRequestRef)
+    case commit(CommitRef)
 }
 
 /// Previous, "Page N of M", Next. Shared by every paged list.
@@ -62,24 +63,28 @@ struct PagedList<Query: Equatable & Sendable, Item: Identifiable & Sendable, Row
 
 struct CommitRow: View {
     let commit: CommitSummary
+    /// "owner/name" of the repository the commit is shown in; the row then opens the commit.
+    let repository: String
 
     var body: some View {
-        HStack(spacing: 10) {
-            AvatarView(url: commit.author?.avatarUrl, size: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(commit.title)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.callout)
+        NavigationLink(value: Route.commit(CommitRef(repository: repository, sha: commit.sha))) {
+            HStack(spacing: 10) {
+                AvatarView(url: commit.author?.avatarUrl, size: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(commit.title)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text(String(commit.sha.prefix(7)))
+                    .font(.callout.monospaced())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
-            Spacer()
-            Link(String(commit.sha.prefix(7)), destination: commit.htmlUrl)
-                .font(.callout.monospaced())
-                .help("Open on GitHub")
+            .padding(.vertical, 2)
         }
-        .padding(.vertical, 2)
     }
 
     private var subtitle: String {

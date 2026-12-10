@@ -233,7 +233,7 @@ struct CommitsView: View {
 
     var body: some View {
         List {
-            ForEach(browser.commits) { CommitRow(commit: $0) }
+            ForEach(browser.commits) { CommitRow(commit: $0, repository: browser.repository.fullName) }
             if let error = browser.commitsState.error {
                 ErrorStateView(error: error) { await browser.loadMoreCommits() }
             } else if browser.commitsState.isLoading {

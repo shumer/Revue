@@ -43,7 +43,7 @@ Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search
 `repos/{repo}/branches`, `repos/{repo}/git/trees/{ref}`, `repos/{repo}/contents/{path}`,
 `repos/{repo}/commits`, `repos/{repo}/pulls`, `search/issues`, `repos/{repo}/pulls/{number}`,
 `repos/{repo}/issues/{number}/comments`, `repos/{repo}/pulls/{number}/reviews`,
-`repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`.
+`repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 
 Writes: `POST repos/{repo}/pulls/{number}/reviews` (verdict, summary and inline comments at once),
 `POST repos/{repo}/pulls/{number}/comments/{id}/replies`, and the GraphQL mutations `resolveReviewThread`
@@ -67,6 +67,7 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | `PagedStore<Query, Item>` | one page of any list and its query: repositories of an owner, pull requests | the list screens |
 | `PullRequestStore` | one pull request, its conversation and commits | `PullRequestView` |
 | `ReviewStore` | changed files with parsed diffs, review threads, pending comments, sending | `PullRequestView` |
+| `CommitStore` | one commit and the parsed diffs of its files | `CommitView` |
 | `NewPullRequestStore` | the form for a new pull request | `NewPullRequestSheet` |
 | `RepositoryBrowser` | branch, file tree, open file, commits of one repository | `RepositoryView` |
 
@@ -91,11 +92,13 @@ already on screen. File history is `repos/{repo}/commits` with a `path`, shown t
 every other list.
 
 The diff is drawn in SwiftUI (`DiffView`, a lazy stack of rows), not in the AppKit code view, because threads
-and the comment field sit between lines. Blame is drawn the same way (`BlameView`). `CodeLineHighlighter` colors such
+and the comment field sit between lines. `ChangedFilesView` (file list plus `DiffView`)
+serves both a pull request, with a `ReviewStore`, and a commit, without one and therefore read-only.
+Blame is drawn the same way (`BlameView`). `CodeLineHighlighter` colors such
 line-by-line code: it highlights the lines as one text and cuts the result back into lines.
 
 The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
-a pull request); lists only emit `NavigationLink(value:)`.
+a pull request, a commit); lists only emit `NavigationLink(value:)`.
 
 `MarkdownText` is the one view that shows Markdown. Today it shows the source as text. MarkdownUI was tried
 and does not build with the macOS 27 SDK under Command Line Tools (it uses `@State`, see CLAUDE.md), so the

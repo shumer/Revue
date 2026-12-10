@@ -114,6 +114,46 @@ public struct CommitSummary: Codable, Hashable, Identifiable, Sendable {
     public var title: String { commit.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
 }
 
+/// Identifies a commit without needing the repository object.
+public struct CommitRef: Codable, Hashable, Sendable {
+    /// "owner/name".
+    public let repository: String
+    public let sha: String
+
+    public init(repository: String, sha: String) {
+        self.repository = repository
+        self.sha = sha
+    }
+}
+
+/// A commit with what it changed.
+public struct CommitDetail: Decodable, Equatable, Sendable {
+    public struct Stats: Decodable, Equatable, Sendable {
+        public let additions: Int
+        public let deletions: Int
+    }
+
+    public struct Parent: Decodable, Equatable, Sendable {
+        public let sha: String
+    }
+
+    public let sha: String
+    public let commit: CommitSummary.Details
+    public let author: Owner?
+    public let htmlUrl: URL
+    public let stats: Stats?
+    public let parents: [Parent]
+    public let files: [PullRequestFile]?
+
+    /// The message after its first line.
+    public var body: String {
+        let parts = commit.message.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        return parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    public var title: String { commit.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
+}
+
 extension GitHubClient {
     /// Organizations the user belongs to. Ones that need SSO authorization are left out by GitHub.
     public func organizations(page: Int) async throws -> Page<Owner> {
@@ -171,6 +211,11 @@ extension GitHubClient {
         var query = [URLQueryItem(name: "sha", value: ref)]
         if let path { query.append(URLQueryItem(name: "path", value: path)) }
         return try await list("repos/\(repository.fullName)/commits", query: query, page: page, perPage: perPage)
+    }
+
+    /// One commit with the files it changed. GitHub sends the first 300 files.
+    public func commit(_ ref: CommitRef) async throws -> CommitDetail {
+        try await get("repos/\(ref.repository)/commits/\(ref.sha)").value
     }
 
     /// Splits "owner/name" for GraphQL, which takes the two separately.

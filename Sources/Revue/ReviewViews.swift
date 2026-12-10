@@ -9,7 +9,6 @@ struct FilesChangedView: View {
     /// Called after GitHub accepted a review, so the conversation can pick it up.
     let onSubmitted: () async -> Void
 
-    @ViewState private var selected: String?
     @ViewState private var isFinishing = false
 
     var body: some View {
@@ -23,13 +22,7 @@ struct FilesChangedView: View {
                 VStack(spacing: 0) {
                     bar(files)
                     Divider()
-                    HSplitView {
-                        fileList(files)
-                            .frame(minWidth: 300, idealWidth: 340, maxWidth: 520)
-                        diff(files)
-                            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-                            .layoutPriority(1)
-                    }
+                    ChangedFilesView(files: files, review: store)
                 }
             }
         }
@@ -73,36 +66,48 @@ struct FilesChangedView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
+}
 
-    private func fileList(_ files: [ReviewFile]) -> some View {
-        List(files, selection: Binding(get: { selected ?? files.first?.id }, set: { selected = $0 })) { file in
-            HStack(spacing: 6) {
-                Text(file.file.filename)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .help(file.file.filename)
-                Spacer(minLength: 4)
-                let open = store.threadCount(in: file.id)
-                if open > 0 {
-                    Label("\(open)", systemImage: "bubble.left")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .help("Unresolved threads")
+/// The changed files on the left and the diff of the selected one on the right.
+/// With a review store the diff takes comments; without one (a commit) it is read-only.
+struct ChangedFilesView: View {
+    let files: [ReviewFile]
+    let review: ReviewStore?
+
+    @ViewState private var selected: String?
+
+    var body: some View {
+        HSplitView {
+            List(files, selection: Binding(get: { selected ?? files.first?.id }, set: { selected = $0 })) { file in
+                HStack(spacing: 6) {
+                    Text(file.file.filename)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(file.file.filename)
+                    Spacer(minLength: 4)
+                    let open = review?.threadCount(in: file.id) ?? 0
+                    if open > 0 {
+                        Label("\(open)", systemImage: "bubble.left")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .help("Unresolved threads")
+                    }
+                    Text(verbatim: "+\(file.file.additions)").foregroundStyle(.green).font(.caption.monospacedDigit())
+                    Text(verbatim: "-\(file.file.deletions)").foregroundStyle(.red).font(.caption.monospacedDigit())
                 }
-                Text(verbatim: "+\(file.file.additions)").foregroundStyle(.green).font(.caption.monospacedDigit())
-                Text(verbatim: "-\(file.file.deletions)").foregroundStyle(.red).font(.caption.monospacedDigit())
+                .tag(file.id)
             }
-            .tag(file.id)
-        }
-    }
-
-    @ViewBuilder
-    private func diff(_ files: [ReviewFile]) -> some View {
-        if let file = files.first(where: { $0.id == selected }) ?? files.first {
-            DiffView(file: file, store: store)
-                .id(file.id)
-        } else {
-            ContentUnavailableView("No changed files", systemImage: "doc")
+            .frame(minWidth: 300, idealWidth: 340, maxWidth: 520)
+            Group {
+                if let file = files.first(where: { $0.id == selected }) ?? files.first {
+                    DiffView(file: file, store: review)
+                        .id(file.id)
+                } else {
+                    ContentUnavailableView("No changed files", systemImage: "doc")
+                }
+            }
+            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
         }
     }
 }
@@ -110,7 +115,8 @@ struct FilesChangedView: View {
 /// The unified diff of one file with its threads and pending comments between the lines.
 struct DiffView: View {
     let file: ReviewFile
-    let store: ReviewStore
+    /// Nil for a diff that takes no comments.
+    let store: ReviewStore?
 
     @ViewState private var composingAt: DiffAnchor?
     @ViewState private var colored: [Int: AttributedString] = [:]
@@ -127,15 +133,14 @@ struct DiffView: View {
                         .padding(16)
                 }
                 ForEach(file.lines) { line in
-                    DiffLineRow(line: line, text: colored[line.id], canComment: line.anchor != nil) {
+                    DiffLineRow(line: line, text: colored[line.id], canComment: store != nil && line.anchor != nil) {
                         composingAt = line.anchor
                     }
-                    if let anchor = line.anchor {
-                        attachments(at: anchor)
+                    if let store, let anchor = line.anchor {
+                        attachments(at: anchor, store: store)
                     }
                 }
-                let detached = store.detachedThreads(in: file)
-                if !detached.isEmpty {
+                if let store, case let detached = store.detachedThreads(in: file), !detached.isEmpty {
                     Text("Threads on lines that are no longer in this diff")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -176,7 +181,7 @@ struct DiffView: View {
     }
 
     @ViewBuilder
-    private func attachments(at anchor: DiffAnchor) -> some View {
+    private func attachments(at anchor: DiffAnchor, store: ReviewStore) -> some View {
         let threads = store.threads(at: anchor, in: file.id)
         let pending = store.pending(at: anchor, in: file.id)
         if !threads.isEmpty || !pending.isEmpty || composingAt == anchor {

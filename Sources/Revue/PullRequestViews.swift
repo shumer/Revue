@@ -305,7 +305,7 @@ struct PullRequestView: View {
         case .failed(let error):
             ErrorStateView(error: error) { await store.loadCommits() }
         case .loaded(let commits):
-            List(commits) { CommitRow(commit: $0) }
+            List(commits) { CommitRow(commit: $0, repository: store.ref.repository) }
         }
     }
 }
