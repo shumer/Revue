@@ -18,7 +18,8 @@ open build/Revue.app
 ```
 
 To publish a release that installed copies will offer as an update, raise the number in `VERSION`, commit,
-push and run `./scripts/release.sh`.
+push and run `./scripts/release.sh`. It creates the GitHub release; the Release workflow builds, signs,
+notarises and attaches the app.
 
 `build.sh` signs with a Developer ID from the Keychain when it finds one, otherwise ad hoc. With an ad hoc
 signature the Keychain asks for access to the stored tokens after every rebuild.

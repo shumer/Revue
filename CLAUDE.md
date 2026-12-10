@@ -20,10 +20,10 @@ reviews pull requests and reads code in it every day.
 - **Out of version 1:** issues, the GitHub notification inbox, CI and Actions, editing files, local clones, DevDeck
   integration (only the `revue://` URL scheme is registered for it).
 - **Interface language:** English only (decided 2026-12-10). No localization.
-- **Releases:** made on the development machine with `scripts/release.sh` (signed with the Developer ID,
-  not notarised). The app updates itself from them. Not decided yet (2026-12-10): moving releases to GitHub
-  Actions with notarisation; it waits for a macOS 27 runner and the signing secrets. Ask before building
-  on it.
+- **Releases:** `scripts/release.sh` publishes the GitHub release `v<VERSION>`; the Release workflow
+  (`.github/workflows/release.yml`, image `xcode-27`) tests, builds, signs with the Developer ID, notarises
+  and attaches the app. The app updates itself from these releases. The signing secrets are set by the
+  owner only.
 - **Stack:** Swift 6 (strict concurrency), SwiftUI with AppKit where SwiftUI is too slow, Swift Package
   Manager, Swift Testing. macOS 27 only. Two dependencies, pinned exactly: Highlightr (syntax highlighting) and MarkdownUI
   (rendered Markdown).
@@ -38,7 +38,7 @@ reviews pull requests and reads code in it every day.
 ./scripts/test.sh     # Swift Testing suites
 ./scripts/build.sh    # release build, wraps and signs build/Revue.app
 open build/Revue.app
-./scripts/release.sh  # publishes v<VERSION> as a GitHub release; only when the owner asks
+./scripts/release.sh  # publishes v<VERSION>; CI builds and notarises it. Only when the owner asks
 swift scripts/make-icon.swift   # redraws Resources/AppIcon/Revue.iconset after a change to the icon
 ```
 

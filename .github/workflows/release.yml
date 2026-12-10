@@ -1,0 +1,144 @@
+name: Release
+
+# Publishing a release on GitHub builds the app, signs it with the Developer ID, has Apple notarise it and
+# attaches it, so the tag and the download can never disagree about what is in it. Installed copies find
+# the release and offer it as an update once the build is attached.
+#
+# Nothing is built on a push. A run by hand is a dry run: the same build and notarisation for the chosen
+# branch, kept as a workflow artifact instead of being attached to a release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # The image with macOS 27: the app and its tests do not start on anything older.
+    runs-on: xcode-27
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      # A secret cannot be read in an `if`; an env var set from one can.
+      HAS_SIGNING: ${{ secrets.DEVELOPER_ID_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # build.sh takes the build number from the commit count, so a shallow clone would produce 1.
+          fetch-depth: 0
+
+      # The image's default Xcode moves with its updates; the build must not move with it.
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          swift --version
+
+      # An installed copy checks that the download is the version the tag promised, and refuses it otherwise.
+      - name: The tag and VERSION agree
+        if: github.event_name == 'release'
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::the release is tagged $TAG but VERSION says $VERSION"
+            exit 1
+          fi
+
+      # An unsigned or ad-hoc build cannot replace a signed copy, so there is no fallback to one.
+      - name: The signing secrets are set
+        run: |
+          if [ "$HAS_SIGNING" != "true" ]; then
+            echo "::error::set DEVELOPER_ID_P12, DEVELOPER_ID_P12_PASSWORD, NOTARY_KEY_ID, NOTARY_ISSUER_ID and NOTARY_KEY_P8 in the repository secrets"
+            exit 1
+          fi
+
+      # The suite runs first: shipping a release with broken logic is worse than not shipping one.
+      - name: Tests
+        run: ./scripts/test.sh
+
+      # A keychain of its own, thrown away with the runner.
+      - name: Import the signing certificate
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          CERTIFICATE="$RUNNER_TEMP/certificate.p12"
+          # A secret pasted with a trailing newline is the commonest way a right password is wrong.
+          P12_PASSWORD="$(printf '%s' "$P12_PASSWORD" | tr -d '\r\n')"
+          printf '%s' "$P12_BASE64" | tr -d '\r\n ' | base64 --decode > "$CERTIFICATE"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERTIFICATE" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm "$CERTIFICATE"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | awk '{print $2}')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::the certificate holds no Developer ID Application identity"
+            exit 1
+          fi
+          echo "CODE_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      # build.sh signs with CODE_SIGN_IDENTITY, hardened and timestamped, which notarisation requires.
+      - name: Build
+        run: ./scripts/build.sh
+
+      # Apple looks at the build and says whether it may open without a warning; the ticket is stapled
+      # to the bundle so the answer travels with it and works offline.
+      - name: Notarise
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          KEY="$RUNNER_TEMP/notary.p8"
+          NOTARY_KEY_ID="$(printf '%s' "$NOTARY_KEY_ID" | tr -d '\r\n ')"
+          NOTARY_ISSUER_ID="$(printf '%s' "$NOTARY_ISSUER_ID" | tr -d '\r\n ')"
+          printf '%s' "$NOTARY_KEY_P8" | tr -d '\r\n ' | base64 --decode > "$KEY"
+          ditto -c -k --keepParent build/Revue.app "$RUNNER_TEMP/notarise.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarise.zip" \
+            --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --output-format json > "$RUNNER_TEMP/submission.json" || true
+          cat "$RUNNER_TEMP/submission.json"
+          ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$RUNNER_TEMP/submission.json")"
+          STATUS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$RUNNER_TEMP/submission.json")"
+          if [ "$STATUS" != "Accepted" ]; then
+            # Apple says why in a separate log, and "Invalid" on its own is not a reason.
+            [ -n "$ID" ] && xcrun notarytool log "$ID" \
+              --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            rm -f "$KEY"
+            echo "::error::notarisation ended with status '$STATUS'; the log above says why"
+            exit 1
+          fi
+          rm "$KEY"
+          xcrun stapler staple build/Revue.app
+          spctl --assess --type execute --verbose=2 build/Revue.app
+
+      - name: Package
+        id: package
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          NAME="Revue-${VERSION}-$(git rev-list --count HEAD)-macos.zip"
+          # ditto rather than zip: it keeps the bundle's structure and attributes, which the signature covers.
+          ditto -c -k --keepParent build/Revue.app "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          shasum -a 256 "$NAME"
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "${{ steps.package.outputs.name }}" --clobber
+
+      - name: Keep the build of a dry run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: ${{ steps.package.outputs.name }}
+          if-no-files-found: error

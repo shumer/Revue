@@ -164,12 +164,21 @@ The version is written once, in `VERSION`; `build.sh` stamps it into the bundle 
 the build number. The icon is drawn by `scripts/make-icon.swift` into `Resources/AppIcon/Revue.iconset`,
 which is kept in the repository and turned into an icns by `build.sh`.
 
-`scripts/release.sh` publishes the pushed commit as the release `v<VERSION>`: tests, build, a check that
-the build carries the Developer ID, `Revue-<version>-<build>-macos.zip` made with `ditto`, and
-`gh release create`. Releases are made on the development machine for now: GitHub's hosted runners have no
-macOS 27 image, which the tests need, and the signing identity is in the local Keychain. The build is not
-notarised, so a copy downloaded with a browser is stopped by Gatekeeper; an update the app downloads
-itself carries no quarantine.
+Releases are built on GitHub Actions (`.github/workflows/release.yml`), on the `xcode-27` image, which
+runs macOS 27. Publishing a release starts it: it checks that the tag is `v<VERSION>`, runs the tests,
+imports the Developer ID certificate into a throwaway keychain, builds with `build.sh`, has Apple notarise
+the app, staples the ticket and attaches `Revue-<version>-<build>-macos.zip` (made with `ditto`) to the
+release. There is no ad-hoc fallback: without the signing secrets the run fails, because an unsigned build
+cannot replace a signed copy. Until the build is attached the release carries nothing to install, so
+installed copies do not offer it. Run by hand, the workflow is a dry run that keeps the build as an
+artifact.
+
+`scripts/release.sh` only publishes: it checks that the tree is clean, pushed and not yet tagged, and
+creates the release `v<VERSION>` for the pushed commit.
+
+The repository secrets it needs: `DEVELOPER_ID_P12` (the certificate with its key, base64),
+`DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8` (the App Store Connect API key, base64), `NOTARY_KEY_ID` and
+`NOTARY_ISSUER_ID`.
 
 Dependencies, pinned exactly: Highlightr 2.3.0 (MIT) and MarkdownUI 2.4.1 (MIT, in maintenance mode: its
 author continues the work in Textual, which is the place to look if it ever stops building).
