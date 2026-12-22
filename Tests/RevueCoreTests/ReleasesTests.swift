@@ -44,6 +44,8 @@ import Testing
         let store = PagedStore(releasesOf: "octo/revue", client: GitHubClient(token: "t", transport: transport))
         await store.load("octo/revue")
         #expect(store.items.map(\.isLatest) == [false, true])
+        // Without an answer about the workflows the rows have no build mark.
+        #expect(store.items.map(\.build) == [nil, nil])
 
         let none = StubTransport(replies: [
             "/repos/octo/revue/releases": .init(body: "[\(json(draft: true))]"),
@@ -135,5 +137,43 @@ import Testing
 
         #expect(await store.delete())
         #expect(transport.requests.last?.httpMethod == "DELETE")
+    }
+
+    @Test func aRowSumsUpTheWorkflowsOfItsTagAndADraftHasNone() throws {
+        let failed = Check(id: "a", name: "Release", state: .failure)
+        let passed = Check(id: "b", name: "Notify", state: .success)
+        let running = Check(id: "c", name: "Release", state: .pending)
+        let releases = [try decoded(json(id: 1, tag: "v3")), try decoded(json(id: 2, tag: "v2")), try decoded(json(id: 3, tag: "v1")),
+                        try decoded(json(id: 4, tag: "v0", draft: true))]
+        let marked = ReleaseRules.marking(latest: "v3", runs: ["v3": [passed, running], "v2": [failed, passed], "v0": [passed]], in: releases)
+        #expect(marked.map(\.build) == [.pending, .failure, nil, nil])
+        #expect(marked.map(\.isLatest) == [true, false, false, false])
+    }
+
+    @Test func theJobsOfAReleaseAreLoadedAndReadAgainOnlyWhileOneRuns() async throws {
+        func runs(_ status: String, _ conclusion: String) -> String {
+            #"{"workflow_runs": [{"id": 5, "name": "Release", "head_branch": "v1.0.0", "status": "\#(status)", "conclusion": \#(conclusion)}]}"#
+        }
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/actions/runs": [.init(body: runs("in_progress", "null")), .init(body: runs("completed", #""success""#)),
+                                                .init(status: 500, body: "{}")],
+            "/repos/octo/revue/actions/runs/5/jobs": [.init(body: #"{"jobs": []}"#)]
+        ])
+        let client = GitHubClient(token: "t", transport: transport)
+        let store = ReleaseStore(release: try decoded(json()), repository: "octo/revue", client: client)
+
+        await store.loadChecks()
+        #expect(store.checks.value?.map(\.state) == [.pending])
+        await store.refreshRunningChecks()
+        #expect(store.checks.value?.map(\.state) == [.success])
+        let asked = transport.requests.count
+        await store.refreshRunningChecks()
+        #expect(transport.requests.count == asked)
+        await store.loadChecks()
+        #expect(store.checks.error != nil)
+
+        let draft = ReleaseStore(release: try decoded(json(draft: true)), repository: "octo/revue", client: client)
+        await draft.loadChecks()
+        #expect(draft.checks.value == nil && transport.requests.count == asked + 1)
     }
 }

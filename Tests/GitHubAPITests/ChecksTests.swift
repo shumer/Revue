@@ -130,4 +130,50 @@ struct ChecksTests {
             try await GitHubClient(token: "t", transport: refused).checks(of: "octo/revue", sha: "abc")
         }
     }
+
+    @Test func aReleaseShowsTheJobsOfTheWorkflowsItStarted() async throws {
+        let runs = """
+        {"total_count": 2, "workflow_runs": [
+          {"id": 5, "name": "Release", "head_branch": "v1.0.0", "status": "in_progress", "conclusion": null, "html_url": "https://github.com/octo/revue/actions/runs/5"},
+          {"id": 6, "name": "Notify", "head_branch": "v1.0.0", "status": "queued", "conclusion": null, "html_url": "https://github.com/octo/revue/actions/runs/6"}]}
+        """
+        let jobs = """
+        {"jobs": [{"id": 50, "name": "build", "run_id": 5, "workflow_name": "Release", "status": "completed", "conclusion": "success",
+                   "started_at": "2026-12-01T10:00:00Z", "completed_at": "2026-12-01T10:05:00Z", "steps": []},
+                  {"id": 51, "name": "sign", "run_id": 5, "workflow_name": "Release", "status": "in_progress", "conclusion": null}]}
+        """
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/actions/runs": .init(body: runs),
+            "/repos/octo/revue/actions/runs/5/jobs": .init(body: jobs),
+            "/repos/octo/revue/actions/runs/6/jobs": .init(body: #"{"jobs": []}"#)
+        ])
+        let checks = try await GitHubClient(token: "t", transport: transport).releaseChecks(in: "octo/revue", tag: "v1.0.0")
+
+        #expect(checks.map(\.name) == ["build", "sign", "Notify"])
+        #expect(checks.map(\.state) == [.success, .pending, .pending])
+        #expect(checks[0].run == Check.Run(id: 50, isActionsJob: true) && checks[0].detail == "Release")
+        // A workflow without jobs yet is a row that only links to GitHub.
+        #expect(checks[2].run == nil && checks[2].url?.absoluteString == "https://github.com/octo/revue/actions/runs/6")
+        let query = try #require(transport.requests.first?.url?.query(percentEncoded: false))
+        #expect(query.contains("event=release") && query.contains("branch=v1.0.0"))
+    }
+
+    @Test func releaseRunsAreGroupedByTagAndNoRunsAreNothing() async throws {
+        let runs = """
+        {"workflow_runs": [
+          {"id": 5, "name": "Release", "head_branch": "v1.1.0", "status": "completed", "conclusion": "failure"},
+          {"id": 4, "name": "Notify", "head_branch": "v1.1.0", "status": "completed", "conclusion": "success"},
+          {"id": 3, "name": "Release", "head_branch": "v1.0.0", "status": "completed", "conclusion": "success"}]}
+        """
+        let transport = StubTransport(sequences: ["/repos/octo/revue/actions/runs": [
+            .init(body: runs), .init(body: #"{"workflow_runs": []}"#), .init(status: 403, body: #"{"message": "Resource not accessible"}"#)
+        ]])
+        let client = GitHubClient(token: "t", transport: transport)
+        let byTag = try await client.releaseRunsByTag(in: "octo/revue")
+        #expect(byTag["v1.1.0"]?.map(\.state) == [.failure, .success] && byTag["v1.0.0"]?.map(\.state) == [.success])
+        #expect(transport.requests.first?.url?.query(percentEncoded: false)?.contains("branch=") == false)
+
+        #expect(try await client.releaseChecks(in: "octo/revue", tag: "v2").isEmpty)
+        await #expect(throws: (any Error).self) { try await client.releaseChecks(in: "octo/revue", tag: "v2") }
+    }
 }

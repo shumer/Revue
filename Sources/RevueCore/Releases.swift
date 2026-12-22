@@ -12,11 +12,13 @@ public enum ReleaseRules {
         return nil
     }
 
-    /// The releases with the one GitHub calls the latest marked.
-    public static func marking(latest tag: String?, in releases: [Release]) -> [Release] {
+    /// The releases with the one GitHub calls the latest marked, and with how their workflows ended.
+    public static func marking(latest tag: String?, runs: [String: [Check]] = [:], in releases: [Release]) -> [Release] {
         releases.map { release in
             var release = release
             release.isLatest = tag != nil && release.tagName == tag && !release.draft
+            // A draft has no tag yet, so a run under its name belongs to something else.
+            release.build = release.draft ? nil : runs[release.tagName].flatMap(CheckSummary.init)?.state
             return release
         }
     }
@@ -33,10 +35,14 @@ extension PagedStore where Query == String, Item == Release {
     public convenience init(releasesOf repository: String, client: GitHubClient) {
         self.init(query: repository) { repository, page in
             async let latest = client.latestRelease(of: repository)
+            async let started = client.releaseRunsByTag(in: repository)
             let releases = try await client.releases(of: repository, page: page)
             // A repository without a published release answers 404 here; the list then marks none.
             let tag = try? await latest.tagName
-            return Page(items: ReleaseRules.marking(latest: tag, in: releases.items), hasNext: releases.hasNext, pageCount: releases.pageCount)
+            // Actions may be off, or the token may not read them; the rows then show no build mark.
+            let runs = (try? await started) ?? [:]
+            return Page(items: ReleaseRules.marking(latest: tag, runs: runs, in: releases.items), hasNext: releases.hasNext,
+                        pageCount: releases.pageCount)
         }
     }
 }
@@ -129,6 +135,8 @@ public final class ReleaseFormStore {
 public final class ReleaseStore {
     public let repository: String
     public private(set) var release: Release
+    /// The jobs of the workflows this release started.
+    public private(set) var checks: Loadable<[Check]> = .idle
     public let sender = ChangeSender()
 
     private let client: GitHubClient
@@ -146,10 +154,28 @@ public final class ReleaseStore {
         release = changed
     }
 
+    /// A draft starts nothing: its tag does not exist yet.
+    public func loadChecks() async {
+        guard !release.draft else { return }
+        if checks.value == nil { checks = .loading }
+        do {
+            checks = .loaded(try await client.releaseChecks(in: repository, tag: release.tagName))
+        } catch {
+            checks = .failed(error)
+        }
+    }
+
+    /// Called every few seconds while the screen is open. Does nothing unless a job is running.
+    public func refreshRunningChecks() async {
+        guard checks.value?.contains(where: { $0.state == .pending }) == true else { return }
+        await loadChecks()
+    }
+
     /// Makes a draft public. The watchers of the repository are notified.
     public func publish() async {
         if let changed = await sender.run({ try await self.client.updateRelease(self.release.id, to: ReleaseRules.published(self.release), in: self.repository) }) {
             show(changed)
+            await loadChecks()
         }
     }
 

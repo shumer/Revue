@@ -52,6 +52,12 @@ struct ReleasesView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(release.title).fontWeight(.medium).lineLimit(1)
+                    if let build = release.build {
+                        Image(systemName: build.systemImage)
+                            .font(.callout)
+                            .foregroundStyle(build.tint)
+                            .help(Text("Workflows of this release: \(Text(build.title))"))
+                    }
                     ReleaseBadges(release: release)
                 }
                 HStack(spacing: 6) {
@@ -137,6 +143,8 @@ struct ReleaseView: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(release)
                 actions(release)
+                // What publishing set off: empty for a repository that builds nothing on a release.
+                ChecksView(checks: store.checks, repository: store.repository) { await store.loadChecks() }
                 Group {
                     if let notes = release.body, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         MarkdownText(text: notes)
@@ -157,6 +165,11 @@ struct ReleaseView: View {
             ToolbarItem { OpenOnGitHubButton(url: release.htmlUrl) }
         }
         .disabled(store.sender.isSending)
+        .task {
+            await store.loadChecks()
+            // Running jobs are looked at again without a click, until this screen is left.
+            await Polling.every(Polling.checksInterval) { await store.refreshRunningChecks() }
+        }
         .refusalAlert(store.sender, isHeld: isEditing)
         .sheet(isPresented: $isEditing) {
             ReleaseSheet(repository: repository, branches: branches, editing: release, client: client) { changed in

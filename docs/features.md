@@ -108,8 +108,14 @@ Four tabs: Code, Commits, Pull requests, Releases.
     belong to an organization or were renamed are not found; open the fork itself in that case.
 - **Releases**: the releases of the repository, newest first, 30 per page. A row shows the title, the tag,
   the author, how many files are attached and when it was published, with a badge for a draft, a
-  pre-release and the one GitHub calls the latest. Drafts are listed for a token that may write.
-  - **A release** opens with its description (rendered Markdown), tag, branch, author and files. A file is
+  pre-release and the one GitHub calls the latest. Next to the title is a mark for the workflows the release
+  started (passed, failed, running), for the releases behind the newest hundred such runs; nothing when it
+  started none. Drafts are listed for a token that may write.
+  - **A release** opens with its description (rendered Markdown), tag, branch, author and files. Above the
+    description are the jobs of the workflows that publishing it started, the same block as the checks of a
+    pull request: the verdict, the list on a click, and a job opens with its steps and log. Only runs the
+    release itself started are shown, not the other checks of that commit, and running jobs are read again
+    every few seconds. A file is
     saved to the Mac with the button on its row; it is fetched through the API, so files of a private
     repository work. **Attach file...** adds a file, **Edit...** changes the title, the description and the
     two marks, **Publish release** makes a draft public, **Delete release...** removes the release and its

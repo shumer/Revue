@@ -36,6 +36,14 @@ public struct Release: Decodable, Hashable, Sendable, Identifiable {
     public let uploadUrl: String?
     /// Whether GitHub shows this one as the latest. Not part of a release; the list adds it.
     public var isLatest: Bool?
+    /// How the workflows this release started ended. Not part of a release either; nil when it started none
+    /// or they are not known.
+    public var build: CheckState?
+
+    /// Only what GitHub sends; the two marks above are added by the list.
+    private enum CodingKeys: String, CodingKey {
+        case id, tagName, htmlUrl, draft, prerelease, assets, name, body, author, targetCommitish, createdAt, publishedAt, uploadUrl
+    }
 
     public init(id: Int = 0, tagName: String, htmlUrl: URL, draft: Bool = false, prerelease: Bool = false, assets: [ReleaseAsset],
                 name: String? = nil, body: String? = nil, author: Owner? = nil, targetCommitish: String? = nil,

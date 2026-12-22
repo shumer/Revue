@@ -1,7 +1,7 @@
 import Foundation
 
 /// How one check of a commit ended, or that it has not ended yet.
-public enum CheckState: Equatable, Sendable {
+public enum CheckState: Hashable, Sendable {
     case success, failure, pending, cancelled, skipped, neutral
 
     /// How GitHub reports a check run, a job and a step: a status, and a conclusion once it is completed.
@@ -132,6 +132,34 @@ extension GitHubClient {
     }
 }
 
+extension GitHubClient {
+    /// The workflow runs a release started, newest first. For one tag, or the newest hundred of the repository.
+    private func releaseRuns(in repository: String, tag: String?) async throws -> [WorkflowRunList.Run] {
+        var query = [URLQueryItem(name: "event", value: "release"), URLQueryItem(name: "per_page", value: "100")]
+        // A run started by a release names the tag as its branch.
+        if let tag { query.append(URLQueryItem(name: "branch", value: tag)) }
+        let list: WorkflowRunList = try await get("repos/\(repository)/actions/runs", query: query).value
+        return list.workflowRuns
+    }
+
+    /// What publishing a release set off: the jobs of the workflows it started, at most ten workflows.
+    /// A workflow that has no jobs yet stands in for them. Empty when the release starts nothing.
+    public func releaseChecks(in repository: String, tag: String) async throws -> [Check] {
+        var checks: [Check] = []
+        for run in try await releaseRuns(in: repository, tag: tag).prefix(10) {
+            let jobs = try await latestJobs(ofRun: run.id, in: repository)
+            checks += jobs.isEmpty ? [run.check] : jobs.map(\.check)
+        }
+        return checks
+    }
+
+    /// The workflows the newest releases started, by tag, from one request: for the rows of a list.
+    public func releaseRunsByTag(in repository: String) async throws -> [String: [Check]] {
+        Dictionary(grouping: try await releaseRuns(in: repository, tag: nil)) { $0.headBranch ?? "" }
+            .mapValues { $0.map(\.check) }
+    }
+}
+
 extension Check {
     /// Leaves out the runs that were run again. A commit keeps every run it ever had, so a job that failed
     /// and then passed after "Re-run" or after the pull request was reopened would count as failed for ever.
@@ -210,6 +238,39 @@ public struct ActionsJob: Decodable, Equatable, Sendable {
     public let workflowName: String?
     /// A job that has not started yet reports no steps.
     public let steps: [Step]?
+    public let status: String?
+    public let conclusion: String?
+    public let startedAt: Date?
+    public let completedAt: Date?
+    public let htmlUrl: URL?
+
+    /// The job as a row of a list of checks. It opens like the check run of the same id.
+    var check: Check {
+        Check(id: "run-\(id)", name: name ?? "Job", state: CheckState(status: status ?? "queued", conclusion: conclusion),
+              detail: workflowName, url: htmlUrl, run: Check.Run(id: id, isActionsJob: true), startedAt: startedAt, completedAt: completedAt)
+    }
+}
+
+/// One run of a workflow, as far as a release needs it.
+struct WorkflowRunList: Decodable {
+    struct Run: Decodable {
+        let id: Int
+        let name: String?
+        /// The tag, for a run that a release started.
+        let headBranch: String?
+        let status: String
+        let conclusion: String?
+        let htmlUrl: URL?
+        let runStartedAt: Date?
+
+        /// The run as one row: what is shown while it has no jobs yet, and what a list row sums up.
+        var check: Check {
+            Check(id: "workflow-\(id)", name: name ?? "Workflow", state: CheckState(status: status, conclusion: conclusion),
+                  detail: "GitHub Actions", url: htmlUrl, startedAt: runStartedAt)
+        }
+    }
+
+    let workflowRuns: [Run]
 }
 
 struct ActionsJobList: Decodable {
