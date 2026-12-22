@@ -209,8 +209,20 @@ public struct GitHubClient: Sendable {
         baseURL.lastPathComponent == "v3" ? baseURL.deletingLastPathComponent() : baseURL
     }
 
+    /// Sends a file as the body of a request, to a host that takes uploads. The host is checked first:
+    /// the token goes only to the API host of this client or to GitHub's own upload host.
+    public func upload<Value: Decodable & Sendable>(_ data: Data, contentType: String, to url: URL, query: [URLQueryItem],
+                                                    as type: Value.Type = Value.self) async throws -> Value {
+        let isOwnHost = url.host() == baseURL.host()
+        let isGitHubUploads = baseURL.host() == "api.github.com" && url.host() == "uploads.github.com"
+        guard url.scheme == "https", isOwnHost || isGitHubUploads else { throw GitHubError.invalidResponse }
+        let (answer, _) = try await perform(url.lastPathComponent, query: query, accept: "application/vnd.github+json", method: .post,
+                                            body: data, contentType: contentType, from: url.deletingLastPathComponent())
+        return try Self.decoder.decode(Value.self, from: answer)
+    }
+
     private func perform(_ path: String, query: [URLQueryItem], accept: String, method: HTTPMethod = .get, body: Data? = nil,
-                         from base: URL? = nil) async throws -> (Data, ResponseHeaders) {
+                         contentType: String = "application/json", from base: URL? = nil) async throws -> (Data, ResponseHeaders) {
         var components = URLComponents(url: (base ?? baseURL).appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw GitHubError.invalidResponse }
@@ -222,7 +234,7 @@ public struct GitHubClient: Sendable {
         request.httpMethod = method.rawValue
         if let body {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.setValue(accept, forHTTPHeaderField: "Accept")

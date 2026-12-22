@@ -74,6 +74,14 @@ the checks and the review stand, so `PullRequestQuery.page` follows every page w
 `latestOpinionatedReviews`, `totalCommentsCount`, `reviewThreads`) and puts the answer on the rows as `PullRequestSignals`. That request is
 allowed to fail: the rows then have no marks.
 
+Releases are plain REST (`releases`, `releases/{id}`, `tags`, `releases/generate-notes`), and one model,
+`Release`, serves both the Releases tab and the updater. Which release is the latest is not in the list, so
+the loader of the list asks `releases/latest` next to every page; a `404` there means no published release.
+A file is attached through `GitHubClient.upload`, the only call that leaves the API host: the address comes
+from the release (`upload_url`), and the token is sent only when that address is `https` on the API host
+itself or, for github.com, on `uploads.github.com`. A file is read back from `releases/assets/{id}` with
+`Accept: application/octet-stream`, because the public address of a file takes no token.
+
 ## State
 
 All stores are `@MainActor @Observable` and live in `RevueCore`.

@@ -3,7 +3,7 @@ import RevueCore
 import SwiftUI
 
 struct RepositoryView: View {
-    private enum Tab: Hashable { case code, commits, pullRequests }
+    private enum Tab: Hashable { case code, commits, pullRequests, releases }
 
     @ViewState private var browser: RepositoryBrowser
     @ViewState private var tab = Tab.code
@@ -38,6 +38,9 @@ struct RepositoryView: View {
             case .pullRequests:
                 RepositoryPullRequestsView(repository: browser.repository, client: client)
                     .id(reloadSignal)
+            case .releases:
+                ReleasesView(repository: browser.repository, branches: browser.branches.map(\.name), client: client)
+                    .id(reloadSignal)
             }
         }
         .navigationTitle(browser.repository.name)
@@ -48,6 +51,7 @@ struct RepositoryView: View {
                     Text("Code").tag(Tab.code)
                     Text("Commits").tag(Tab.commits)
                     Text("Pull requests").tag(Tab.pullRequests)
+                    Text("Releases").tag(Tab.releases)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -66,7 +70,7 @@ struct RepositoryView: View {
             }
             ToolbarItem { OpenOnGitHubButton(url: browser.webURL(for: tab == .code ? browser.selectedPath : nil)) }
         }
-        .tabShortcuts([Tab.code, .commits, .pullRequests], selection: $tab)
+        .tabShortcuts([Tab.code, .commits, .pullRequests, .releases], selection: $tab)
         .task { await browser.loadTree() }
         .task { await browser.loadBranches() }
     }

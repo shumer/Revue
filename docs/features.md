@@ -72,7 +72,7 @@ pull request or commit was opened. For a repository that is the Code tab with th
 
 ## Repository
 
-Three tabs: Code, Commits, Pull requests.
+Four tabs: Code, Commits, Pull requests, Releases.
 
 - **Code**: the file tree of the selected branch and a read-only viewer. The README opens by default.
   - **Filter files** above the tree: type a part of a name and the tree becomes a flat list of the files
@@ -106,6 +106,21 @@ Three tabs: Code, Commits, Pull requests.
     sides can be changed. Without any fork both branches are in the same repository. The first 100 branches
     of each repository are listed. The new pull request opens as soon as GitHub created it. Forks that
     belong to an organization or were renamed are not found; open the fork itself in that case.
+- **Releases**: the releases of the repository, newest first, 30 per page. A row shows the title, the tag,
+  the author, how many files are attached and when it was published, with a badge for a draft, a
+  pre-release and the one GitHub calls the latest. Drafts are listed for a token that may write.
+  - **A release** opens with its description (rendered Markdown), tag, branch, author and files. A file is
+    saved to the Mac with the button on its row; it is fetched through the API, so files of a private
+    repository work. **Attach file...** adds a file, **Edit...** changes the title, the description and the
+    two marks, **Publish release** makes a draft public, **Delete release...** removes the release and its
+    files and leaves the tag. Publishing and deleting ask first.
+  - **New release...**: a tag (typed, or picked from the newest 100 the repository has), the branch a new
+    tag is made from, a title, a description, "Pre-release" and "Save as draft". **Generate release notes**
+    asks GitHub for the description it writes from the pull requests merged since the previous release, or
+    since a tag you pick, and puts it into the form to be edited. The form says whether the tag is new. The
+    button names what it does (Publish release, Save draft); publishing asks first, because it notifies the
+    watchers and starts the workflows that run on a release. If GitHub refuses, its reason is shown and the
+    form keeps the text. Changing the tag of an existing release and removing a single file are not built.
 - **Toolbar**: star, branch picker (first 100 branches), reload, open the current file or repository on
   GitHub.
 

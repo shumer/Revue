@@ -19,7 +19,7 @@ struct UpdateTests {
 
     private func releaseJSON(_ tag: String) -> StubTransport.Reply {
         .init(body: """
-        {"tag_name": "\(tag)", "html_url": "https://github.com/shumer/Revue/releases/tag/\(tag)", "draft": false, "prerelease": false,
+        {"id": 1, "tag_name": "\(tag)", "html_url": "https://github.com/shumer/Revue/releases/tag/\(tag)", "draft": false, "prerelease": false,
          "assets": [{"name": "Revue-0.3.0-41-macos.zip", "size": 10, "browser_download_url": "https://github.com/shumer/Revue/releases/download/\(tag)/Revue.zip"}]}
         """)
     }

@@ -12,10 +12,11 @@ reviews pull requests and reads code in it every day.
   its own API address. A work account sits behind organization SSO, so "the token is valid" does not mean "the
   token sees the organization".
 - **Agreed scope of version 1:** repositories and files (read only, through the API, no local clones), pull
-  requests and review. One exception to "no local clones", decided 2026-12-10: "Review with Claude" adds a git
+  requests and review, and releases (list, create, edit, delete, attach and download files; decided
+  2026-12-22). One exception to "no local clones", decided 2026-12-10: "Review with Claude" adds a git
   worktree to a clone the owner already has and opens the Claude app there. It uses the owner's git setup,
   never the token. Unified diff only. Layout: a sidebar with repositories, and on the right the tabs
-  "Code", "Commits" and "Pull requests"; a pull request takes the whole right side. What is built is listed
+  "Code", "Commits", "Pull requests" and "Releases"; a pull request takes the whole right side. What is built is listed
   in `docs/features.md`.
 - **Scale:** an account sees thousands of repositories. Never load a whole list to filter it on the client.
   Lists are paged, and search runs on GitHub.
