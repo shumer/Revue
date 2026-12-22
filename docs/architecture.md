@@ -157,7 +157,10 @@ Blame is drawn the same way (`BlameView`). `CodeLineHighlighter` colors such
 line-by-line code: it highlights the lines as one text and cuts the result back into lines.
 
 The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
-a pull request, a commit); lists only emit `NavigationLink(value:)`.
+a pull request, a commit, a check, a release); lists only emit `NavigationLink(value:)`. A form that made
+something which should open (a new pull request, a new release) pushes it with the `openRoute` action of
+the environment, which appends to the same path. No screen is shown with `navigationDestination(item:)`:
+such a screen is not in the path, and it is rebuilt as soon as a link on it pushes another one.
 
 `MarkdownText` is the one view that shows Markdown, and the only one that knows the renderer: MarkdownUI
 with its GitHub theme. MarkdownUI uses `@State`, so it builds only with Xcode installed and selected

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 struct ReleasesView: View {
     @ViewState private var store: PagedStore<String, Release>
     @ViewState private var isCreating = false
-    @ViewState private var opened: Release?
+    @Environment(\.openRoute) private var openRoute
     private let repository: Repository
     private let branches: [String]
     private let client: GitHubClient
@@ -30,20 +30,21 @@ struct ReleasesView: View {
             .padding(.vertical, 8)
             Divider()
             PagedList(store: store, emptyText: "No releases yet.") { release in
-                Button { opened = release } label: { row(release) }
-                    .buttonStyle(.plain)
+                NavigationLink(value: route(release)) { row(release) }
             }
         }
-        .task { await store.load(repository.fullName) }
+        // Also on the way back from a release, which may have been changed or deleted there.
+        .onAppear { Task { await store.reload() } }
         .sheet(isPresented: $isCreating) {
             ReleaseSheet(repository: repository, branches: branches, editing: nil, client: client) { release in
-                await store.reload()
-                opened = release
+                // The new release opens at once; the list is read again when it comes back into view.
+                openRoute(route(release))
             }
         }
-        .navigationDestination(item: $opened) { release in
-            ReleaseView(release: release, repository: repository, branches: branches, client: client) { await store.reload() }
-        }
+    }
+
+    private func route(_ release: Release) -> Route {
+        .release(ReleaseRoute(release: release, repository: repository, branches: branches))
     }
 
     private func row(_ release: Release) -> some View {
@@ -126,14 +127,11 @@ struct ReleaseView: View {
     private let repository: Repository
     private let branches: [String]
     private let client: GitHubClient
-    /// Called after the release changed or went away, so the list behind is read again.
-    private let onChanged: () async -> Void
 
-    init(release: Release, repository: Repository, branches: [String], client: GitHubClient, onChanged: @escaping () async -> Void) {
+    init(release: Release, repository: Repository, branches: [String], client: GitHubClient) {
         self.repository = repository
         self.branches = branches
         self.client = client
-        self.onChanged = onChanged
         _store = ViewState(initialValue: ReleaseStore(release: release, repository: repository.fullName, client: client))
     }
 
@@ -172,18 +170,10 @@ struct ReleaseView: View {
         }
         .refusalAlert(store.sender, isHeld: isEditing)
         .sheet(isPresented: $isEditing) {
-            ReleaseSheet(repository: repository, branches: branches, editing: release, client: client) { changed in
-                store.show(changed)
-                await onChanged()
-            }
+            ReleaseSheet(repository: repository, branches: branches, editing: release, client: client) { store.show($0) }
         }
         .confirmationDialog("Publish \(release.title)?", isPresented: $isConfirmingPublish) {
-            Button("Publish release") {
-                Task {
-                    await store.publish()
-                    await onChanged()
-                }
-            }
+            Button("Publish release") { Task { await store.publish() } }
         } message: {
             Text(ReleaseText.publishing)
         }
@@ -191,7 +181,6 @@ struct ReleaseView: View {
             Button("Delete release", role: .destructive) {
                 Task {
                     guard await store.delete() else { return }
-                    await onChanged()
                     dismiss()
                 }
             }
@@ -281,7 +270,6 @@ struct ReleaseView: View {
                 let data = try Data(contentsOf: url)
                 let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
                 await store.attach(data, name: url.lastPathComponent, contentType: type)
-                await onChanged()
             } catch {
                 store.sender.error = error
             }

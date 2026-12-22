@@ -54,6 +54,7 @@ struct RootView: View {
                     NavigationStack(path: $path) {
                         detail
                             .navigationDestination(for: Route.self, destination: destination)
+                            .environment(\.openRoute, OpenRoute { path.append($0) })
                     }
                 }
             }
@@ -127,6 +128,7 @@ struct RootView: View {
         case .pullRequest(let ref): return ref.repository
         case .commit(let ref): return ref.repository
         case .check(let ref): return ref.repository
+        case .release(let route): return route.repository.fullName
         case nil:
             if case .repository(let repository) = selection { return repository.fullName }
             return nil
@@ -150,6 +152,8 @@ struct RootView: View {
                 CommitView(ref: ref, client: client)
             case .check(let ref):
                 CheckView(ref: ref, client: client)
+            case .release(let route):
+                ReleaseView(release: route.release, repository: route.repository, branches: route.branches, client: client)
             }
         }
     }

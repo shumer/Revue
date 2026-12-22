@@ -9,6 +9,35 @@ enum Route: Hashable {
     case pullRequest(PullRequestRef)
     case commit(CommitRef)
     case check(CheckRef)
+    case release(ReleaseRoute)
+}
+
+/// A release with what its screen needs from the repository it was opened in.
+struct ReleaseRoute: Hashable {
+    let release: Release
+    let repository: Repository
+    /// The branches the edit form offers.
+    let branches: [String]
+}
+
+/// Puts a screen on top of the current one, for the places a link cannot do it: after a form made
+/// something that should open. Every screen goes through the one path of the root; a screen shown
+/// beside that path is rebuilt as soon as another one is pushed over it.
+struct OpenRoute {
+    var open: (Route) -> Void = { _ in }
+
+    func callAsFunction(_ route: Route) { open(route) }
+}
+
+private struct OpenRouteKey: EnvironmentKey {
+    static var defaultValue: OpenRoute { OpenRoute() }
+}
+
+extension EnvironmentValues {
+    var openRoute: OpenRoute {
+        get { self[OpenRouteKey.self] }
+        set { self[OpenRouteKey.self] = newValue }
+    }
 }
 
 /// Previous, "Page N of M", Next. Shared by every paged list.

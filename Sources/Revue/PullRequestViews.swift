@@ -162,9 +162,8 @@ struct RepositoryPullRequestsView: View {
     @ViewState private var store: PagedStore<PullRequestQuery, PullRequestSummary>
     @ViewState private var filter = PullRequestFilter.open
     @ViewState private var isCreating = false
-    /// The pull request that was just created; it opens at once.
-    @ViewState private var created: PullRequestRef?
     @Environment(AccountStore.self) private var accounts
+    @Environment(\.openRoute) private var openRoute
     private let repository: Repository
     private let client: GitHubClient
 
@@ -196,12 +195,12 @@ struct RepositoryPullRequestsView: View {
         .task(id: filter) { await store.load(.repository(repository.fullName, filter)) }
         .sheet(isPresented: $isCreating) {
             NewPullRequestSheet(repository: repository, viewer: accounts.selected?.login, client: client) { ref in
-                created = ref
+                // The new pull request opens at once.
+                openRoute(.pullRequest(ref))
                 // From a fork the pull request lands in the original, so it may not belong to this list.
                 if ref.repository == repository.fullName { await store.reload() }
             }
         }
-        .navigationDestination(item: $created) { PullRequestView(ref: $0, client: client) }
     }
 }
 
