@@ -62,7 +62,11 @@ Pull request actions: `POST repos/{repo}/pulls`, `PATCH repos/{repo}/pulls/{numb
 `PUT repos/{repo}/pulls/{number}/merge` (with the head `sha`), `DELETE repos/{repo}/git/refs/heads/{branch}`,
 `POST` and `DELETE repos/{repo}/pulls/{number}/requested_reviewers`. Draft and ready for review are the
 GraphQL mutations `convertPullRequestToDraft` and `markPullRequestReadyForReview` on the node id, because
-REST has no call for them. Reads for them: `repos/{repo}` (allowed
+REST has no call for them. Copilot as a reviewer is GraphQL too (`CopilotReview.swift`): REST leaves bots
+out of the requested reviewers, so `copilotReview(of:)` reads `reviewRequests` and
+`repositoryCopilotCodeReviewSettings`, and `requestCopilotCodeReview` asks for a review with an effort. That
+mutation answers `success: false` with a `failureReason` instead of an error; it becomes
+`CopilotReviewRefusal`. Reads for them: `repos/{repo}` (allowed
 merge methods, and the `parent` of a fork) and `repos/{repo}/assignees` (who can review). A pull request
 from a fork is created in the original with `head` as "owner:branch"; `PullRequestRules` decides which
 repositories are offered and builds that `head`.

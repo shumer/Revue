@@ -244,8 +244,8 @@ struct PullRequestView: View {
     @ViewState private var isWide = false
     /// Bumped by a click on the checks in the header, to bring the checks card into view.
     @ViewState private var checksSignal = 0
-    /// Bumped by a click on the open threads above the conversation, to bring the first of them into view.
-    @ViewState private var threadSignal = 0
+    /// An item or a thread of the conversation to bring into view; cleared once it is.
+    @ViewState private var scrollTarget: String?
 
     init(ref: PullRequestRef, client: GitHubClient) {
         _store = ViewState(initialValue: PullRequestStore(ref: ref, client: client))
@@ -349,7 +349,7 @@ struct PullRequestView: View {
             .font(.callout)
             // The diff and the commits need the room; the reviewers are on the conversation, and in a wide window beside it.
             if tab == .conversation, !isWide, pullRequest.status == .open || pullRequest.status == .draft {
-                ReviewersBar(store: store, pullRequest: pullRequest)
+                ReviewersBar(store: store, pullRequest: pullRequest) { scrollTarget = $0 }
             }
         }
         // In line with the text inside the cards of the conversation.
@@ -396,8 +396,10 @@ struct PullRequestView: View {
                 .onChange(of: checksSignal) {
                     withAnimation { proxy.scrollTo(Self.checksAnchor, anchor: .top) }
                 }
-                .onChange(of: threadSignal) {
-                    if let thread = firstOpenThread { withAnimation { proxy.scrollTo(thread.id, anchor: .top) } }
+                .onChange(of: scrollTarget) {
+                    guard let target = scrollTarget else { return }
+                    withAnimation { proxy.scrollTo(target, anchor: .top) }
+                    scrollTarget = nil
                 }
             }
             if isWide {
@@ -407,7 +409,7 @@ struct PullRequestView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if pullRequest.status == .open || pullRequest.status == .draft {
-                            ReviewersBar(store: store, pullRequest: pullRequest, asRows: true)
+                            ReviewersBar(store: store, pullRequest: pullRequest, asRows: true) { scrollTarget = $0 }
                             Divider()
                         }
                         ChecksView(checks: store.checks, repository: store.ref.repository, isPlain: true) { await store.loadChecks() }
@@ -449,8 +451,8 @@ struct PullRequestView: View {
                 if !review.openThreads.isEmpty {
                     HStack(spacing: 12) {
                         OpenThreadsLabel(count: review.openThreads.count)
-                        if firstOpenThread != nil {
-                            Button("Show the first") { threadSignal += 1 }
+                        if let thread = firstOpenThread {
+                            Button("Show the first") { scrollTarget = thread.id }
                                 .buttonStyle(.link)
                         }
                     }

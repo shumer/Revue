@@ -123,6 +123,16 @@ enum ErrorText {
         case GitHubError.http(status: 422, let message):
             // 422 is how GitHub refuses a change it understood: approving your own pull request, no commits between branches.
             message.map { "GitHub refused this: \($0)" } ?? "GitHub refused this request."
+        case let refusal as CopilotReviewRefusal:
+            switch refusal.reason {
+            case "NO_QUOTA_REMAINING": "Your Copilot code review quota is used up."
+            case "REQUEST_CONFLICT": "Copilot is already asked to review this pull request."
+            case "REPOSITORY_INELIGIBLE": "This repository does not get Copilot code reviews."
+            case "APP_NOT_INSTALLED": "The Copilot code review app is not installed for this repository."
+            case "ACTOR_INELIGIBLE": "Your account cannot ask Copilot for a code review."
+            case "LICENSED_ORGANIZATION_UNAVAILABLE": "The organization that provides your Copilot licence is unavailable."
+            default: "GitHub did not start a Copilot review\(refusal.reason.map { " (\($0))" } ?? "")."
+            }
         case GitHubError.graphQL(let message):
             "GitHub refused this: \(message)"
         case GitHubError.http(let status, let message):

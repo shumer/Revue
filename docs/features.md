@@ -270,6 +270,15 @@ are under the header. Every button names what it does, and GitHub's reason is sh
   requested, with a clock. A click on a requested person offers to take the request back. And
   **Request review...**, a list of the first 100 people who can be assigned, with a filter; a login that is
   not in the list can be typed. Requesting notifies the person. Teams are not supported.
+- **Copilot**, first among the reviewers, where the repository has Copilot code review. A click opens a
+  menu that asks it for a review at one of the efforts the repository allows (Lite, Balanced, Max,
+  Adaptive; the one a review gets by default is marked). GitHub offers no choice of a model. Asking sends
+  the request at once and spends the Copilot quota. While the review is awaited Copilot has a clock and
+  cannot be asked again; the clock goes when the pull request is reloaded after the review came. **Show
+  its last review** in the same menu scrolls the conversation to it. A refusal is shown with its reason
+  (no quota left, not installed, already asked). After GitHub says the repository gets no Copilot reviews,
+  Copilot is not offered in that repository until the app is started again. If where Copilot stands
+  cannot be read, the side column says so and the rest of the screen stays.
 - Editing the title or description, and labels are not built.
 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task

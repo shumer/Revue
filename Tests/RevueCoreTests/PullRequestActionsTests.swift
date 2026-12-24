@@ -48,7 +48,10 @@ struct PullRequestActionsStoreTests {
     @Test func draftAndReadyAskGitHubAndReadThePullRequestAgain() async {
         let (store, _) = store([
             "/repos/octo/revue/pulls/7": [.init(body: pullJSON()), .init(body: pullJSON(draft: true))],
-            "/graphql": [.init(body: #"{"data": {"change": {"pullRequest": {"isDraft": true}}}}"#),
+            // Every load also reads where Copilot stands; that read is not what this test is about.
+            "/graphql": [.init(status: 500, body: "{}"),
+                         .init(body: #"{"data": {"change": {"pullRequest": {"isDraft": true}}}}"#),
+                         .init(status: 500, body: "{}"),
                          .init(body: #"{"errors": [{"message": "Not allowed"}]}"#)]
         ])
         await store.load()
@@ -63,8 +66,10 @@ struct PullRequestActionsStoreTests {
     @Test func withoutANodeIDNothingIsAskedAboutDrafts() async {
         let (store, transport) = store(["/repos/octo/revue/pulls/7": [.init(body: pullJSON(nodeID: "null"))]])
         await store.load()
+        // The load itself asks where Copilot stands; the draft change must add nothing to that.
+        let asked = transport.requests.count
         await store.setDraft(true)
-        #expect(!transport.requests.contains { $0.url?.path == "/graphql" } && store.sender.error == nil)
+        #expect(transport.requests.count == asked && store.sender.error == nil)
     }
 
     @Test func aCommentIsSentTrimmedShownAndARefusalKeepsTheReason() async {

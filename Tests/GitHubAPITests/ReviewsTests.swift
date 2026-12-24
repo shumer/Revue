@@ -103,4 +103,51 @@ struct ReviewsTests {
         await #expect(throws: GitHubError.invalidResponse) { try await client.setResolved(false, threadID: "T1") }
         #expect((try body(transport.requests.last)["query"] as? String)?.contains("unresolveReviewThread") == true)
     }
+
+    @Test func readsWhereCopilotStandsAsAReviewer() async throws {
+        func answer(settings: String, reviewers: String) -> StubTransport.Reply {
+            .init(body: #"{"data": {"repository": {"repositoryCopilotCodeReviewSettings": \#(settings), "pullRequest": {"reviewRequests": {"nodes": [\#(reviewers)]}}}}}"#)
+        }
+        let transport = StubTransport(sequences: ["/graphql": [
+            // A person asked comes without a login here, because only a bot's login is asked for.
+            answer(settings: #"{"availableReviewEfforts": ["ADAPTIVE", "LITE", "TURBO", "MAX"], "reviewEffort": {"effective": "LITE"}}"#,
+                   reviewers: #"{"requestedReviewer": {}}, {"requestedReviewer": {"login": "copilot-pull-request-reviewer"}}, {"requestedReviewer": null}"#),
+            answer(settings: "null", reviewers: #"{"requestedReviewer": {"login": "dependabot"}}"#),
+            .init(body: #"{"data": {"repository": {"repositoryCopilotCodeReviewSettings": null, "pullRequest": null}}}"#),
+            .init(body: #"{"data": null, "errors": [{"message": "Field 'repositoryCopilotCodeReviewSettings' doesn't exist on type 'Repository'"}]}"#)
+        ]])
+        let client = GitHubClient(token: "t", transport: transport)
+
+        // An effort this app does not know is left out.
+        #expect(try await client.copilotReview(of: ref) == CopilotReview(isRequested: true, efforts: [.adaptive, .lite, .max], defaultEffort: .lite))
+        let variables = try #require(try body(transport.requests.last)["variables"] as? [String: Any])
+        #expect(variables["owner"] as? String == "octo" && variables["name"] as? String == "revue" && variables["number"] as? Int == 7)
+        #expect(try await client.copilotReview(of: ref) == CopilotReview(isRequested: false, efforts: [], defaultEffort: nil))
+        await #expect(throws: GitHubError.http(status: 404, message: nil)) { try await client.copilotReview(of: ref) }
+        await #expect(throws: GitHubError.graphQL(message: "Field 'repositoryCopilotCodeReviewSettings' doesn't exist on type 'Repository'")) {
+            try await client.copilotReview(of: ref)
+        }
+    }
+
+    @Test func asksCopilotForAReviewAndReportsARefusal() async throws {
+        let transport = StubTransport(sequences: ["/graphql": [
+            .init(body: #"{"data": {"request": {"success": true, "failureReason": null}}}"#),
+            .init(body: #"{"data": {"request": {"success": false, "failureReason": "NO_QUOTA_REMAINING"}}}"#),
+            .init(body: #"{"data": {"request": {"success": false, "failureReason": "APP_NOT_INSTALLED"}}}"#),
+            .init(body: #"{"data": {"request": null}}"#)
+        ]])
+        let client = GitHubClient(token: "t", transport: transport)
+
+        try await client.requestCopilotReview(pullRequestID: "PR_7", effort: .balanced)
+        let sent = try body(transport.requests.last)
+        #expect((sent["query"] as? String)?.contains("requestCopilotCodeReview") == true)
+        let variables = try #require(sent["variables"] as? [String: Any])
+        #expect(variables["id"] as? String == "PR_7" && variables["effort"] as? String == "BALANCED")
+
+        await #expect(throws: CopilotReviewRefusal(reason: "NO_QUOTA_REMAINING")) { try await client.requestCopilotReview(pullRequestID: "PR_7", effort: .lite) }
+        #expect(!CopilotReviewRefusal(reason: "NO_QUOTA_REMAINING").isForRepository && !CopilotReviewRefusal(reason: nil).isForRepository)
+        await #expect(throws: CopilotReviewRefusal(reason: "APP_NOT_INSTALLED")) { try await client.requestCopilotReview(pullRequestID: "PR_7", effort: .max) }
+        #expect(CopilotReviewRefusal(reason: "APP_NOT_INSTALLED").isForRepository && CopilotReviewRefusal(reason: "REPOSITORY_INELIGIBLE").isForRepository)
+        await #expect(throws: GitHubError.invalidResponse) { try await client.requestCopilotReview(pullRequestID: "PR_7", effort: .adaptive) }
+    }
 }

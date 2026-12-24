@@ -359,4 +359,70 @@ struct PullRequestStoreTests {
         #expect(PullRequestBody.withoutRepeatedTitle("Intro\n# IR-7 - Add pager", title: title) == "Intro\n# IR-7 - Add pager")
         #expect(PullRequestBody.withoutRepeatedTitle("", title: title) == "" && PullRequestBody.withoutRepeatedTitle(" \n ", title: title) == " \n ")
     }
+
+    @Test func copilotIsOfferedAskedAndGivenUpOnWhereTheRepositoryHasNone() async {
+        func stand(_ requested: Bool, efforts: String = #"["LITE", "MAX"]"#) -> StubTransport.Reply {
+            let reviewer = requested ? #"{"requestedReviewer": {"login": "copilot-pull-request-reviewer"}}"# : ""
+            return .init(body: #"{"data": {"repository": {"repositoryCopilotCodeReviewSettings": {"availableReviewEfforts": \#(efforts), "reviewEffort": {"effective": "LITE"}}, "pullRequest": {"reviewRequests": {"nodes": [\#(reviewer)]}}}}}"#)
+        }
+        func store(_ repository: String, pull: String, graphQL: [StubTransport.Reply]) -> (PullRequestStore, StubTransport) {
+            let reviews = #"[{"id": 2, "user": {"login": "copilot-pull-request-reviewer[bot]"}, "body": "First", "state": "COMMENTED", "submitted_at": "2026-12-01T11:00:00Z", "html_url": "https://github.com/r/2"}, {"id": 3, "user": {"login": "copilot-pull-request-reviewer[bot]"}, "body": "Second", "state": "COMMENTED", "submitted_at": "2026-12-01T12:00:00Z", "html_url": "https://github.com/r/3"}, {"id": 4, "user": {"login": "ann"}, "body": "Mine", "state": "COMMENTED", "submitted_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/r/4"}]"#
+            let transport = StubTransport(sequences: [
+                "/repos/\(repository)/pulls/7": [.init(body: pull)],
+                "/repos/\(repository)/issues/7/comments": [.init(body: "[]")],
+                "/repos/\(repository)/pulls/7/reviews": [.init(body: reviews)],
+                "/repos/\(repository)/pulls/7/commits": [.init(body: "[]")],
+                "/repos/\(repository)/issues/7/events": [.init(body: "[]")],
+                "/graphql": graphQL
+            ])
+            return (PullRequestStore(ref: PullRequestRef(repository: repository, number: 7), client: GitHubClient(token: "t", transport: transport)), transport)
+        }
+        let withID = pullJSON.replacingOccurrences(of: #""number": 7,"#, with: #""number": 7, "node_id": "PR_7","#)
+
+        // Offered, asked, and then seen as asked.
+        let (asked, transport) = store("octo/asked", pull: withID, graphQL: [
+            stand(false), .init(body: #"{"data": {"request": {"success": true, "failureReason": null}}}"#), stand(true)
+        ])
+        #expect(!asked.offersCopilot && asked.lastCopilotReview == nil)
+        await asked.load()
+        #expect(asked.offersCopilot && asked.copilot.value?.isRequested == false && asked.copilot.value?.defaultEffort == .lite)
+        #expect(asked.lastCopilotReview == "review-3")
+        await asked.requestCopilotReview(effort: .max)
+        #expect(asked.sender.error == nil && asked.copilot.value?.isRequested == true)
+        let sent = transport.requests.compactMap { $0.httpBody.flatMap { String(data: $0, encoding: .utf8) } }
+        #expect(sent.contains { $0.contains("requestCopilotCodeReview") && $0.contains("PR_7") && $0.contains("MAX") })
+
+        // Out of quota: the refusal is shown, and Copilot stays on offer.
+        let (refused, _) = store("octo/refused", pull: withID, graphQL: [
+            stand(false), .init(body: #"{"data": {"request": {"success": false, "failureReason": "NO_QUOTA_REMAINING"}}}"#), stand(false)
+        ])
+        await refused.load()
+        await refused.requestCopilotReview(effort: .lite)
+        #expect(refused.sender.error as? CopilotReviewRefusal == CopilotReviewRefusal(reason: "NO_QUOTA_REMAINING") && refused.offersCopilot)
+
+        // The repository gets no Copilot reviews: not offered again, in another pull request of it either.
+        let (without, _) = store("octo/without", pull: withID, graphQL: [
+            stand(false), .init(body: #"{"data": {"request": {"success": false, "failureReason": "REPOSITORY_INELIGIBLE"}}}"#), stand(false)
+        ])
+        await without.load()
+        #expect(without.offersCopilot)
+        await without.requestCopilotReview(effort: .lite)
+        #expect(without.sender.error != nil && !without.offersCopilot)
+        let (sibling, _) = store("octo/without", pull: withID, graphQL: [stand(false)])
+        await sibling.load()
+        #expect(!sibling.offersCopilot)
+
+        // No effort allowed, the read failed, or no node id to ask with: nothing is offered or sent.
+        let (none, _) = store("octo/none", pull: withID, graphQL: [stand(false, efforts: "[]")])
+        await none.load()
+        #expect(!none.offersCopilot)
+        let (broken, _) = store("octo/broken", pull: withID, graphQL: [.init(status: 500, body: "{}")])
+        await broken.load()
+        #expect(!broken.offersCopilot && broken.copilot.error != nil && broken.pullRequest.value != nil)
+        let (bare, bareTransport) = store("octo/bare", pull: pullJSON, graphQL: [stand(false)])
+        await bare.load()
+        let before = bareTransport.requests.count
+        await bare.requestCopilotReview(effort: .lite)
+        #expect(bareTransport.requests.count == before)
+    }
 }

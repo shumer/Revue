@@ -188,6 +188,8 @@ struct ReviewersBar: View {
     let store: PullRequestStore
     let pullRequest: PullRequest
     var asRows = false
+    /// Brings an item of the conversation into view; used for the last review of Copilot.
+    var show: (String) -> Void = { _ in }
 
     @ViewState private var isChoosingReviewer = false
 
@@ -246,7 +248,34 @@ struct ReviewersBar: View {
 
     /// Where everyone stands: who gave a verdict, then who was asked and has not answered.
     @ViewBuilder
-    private func people(@ViewBuilder _ item: @escaping (Owner, ReviewerMark) -> some View) -> some View {
+    private func people(@ViewBuilder _ item: @escaping (Owner, ReviewerMark?) -> some View) -> some View {
+        if store.offersCopilot, let copilot = store.copilot.value {
+            // Asking spends the Copilot quota and writes to the pull request, so each item names what it asks for.
+            Menu {
+                Section(copilot.isRequested ? "Copilot is asked and has not answered yet" : "Ask Copilot for a review") {
+                    ForEach(copilot.efforts, id: \.self) { effort in
+                        let name = effort.rawValue.capitalized
+                        Button(effort == copilot.defaultEffort ? "\(name) (default)" : name) {
+                            Task { await store.requestCopilotReview(effort: effort) }
+                        }
+                    }
+                    .disabled(copilot.isRequested)
+                }
+                if let last = store.lastCopilotReview {
+                    Button("Show its last review") { show(last) }
+                }
+            } label: {
+                item(Owner(login: "Copilot"), copilot.isRequested ? ReviewerMark(approved: nil) : nil)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: !asRows, vertical: true)
+            .help(copilot.isRequested ? "Copilot was asked for a review" : "Ask Copilot for a review, and choose how deep it goes")
+        } else if asRows, let error = store.copilot.error {
+            Label("Copilot could not be read", systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.secondary)
+                .help(ErrorText.describe(error))
+        }
         ForEach(store.verdicts) { verdict in
             item(verdict.reviewer, ReviewerMark(approved: verdict.approved))
             .help(verdict.approved ? "\(verdict.reviewer.login) approved" : "\(verdict.reviewer.login) requested changes")
@@ -269,7 +298,7 @@ struct ReviewersBar: View {
         }
     }
 
-    private func chip(_ person: Owner, @ViewBuilder mark: () -> ReviewerMark) -> some View {
+    private func chip(_ person: Owner, @ViewBuilder mark: () -> ReviewerMark?) -> some View {
         HStack(spacing: 4) {
             AvatarView(url: person.avatarUrl, size: 16)
             Text(person.login).lineLimit(1)

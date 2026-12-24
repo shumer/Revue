@@ -292,6 +292,10 @@ public final class PullRequestStore {
     /// Nil until loaded; the merge form then offers every method and GitHub decides.
     public private(set) var mergeSettings: MergeSettings?
     public private(set) var reviewerCandidates: Loadable<[Owner]> = .idle
+    /// Where Copilot stands as a reviewer here.
+    public private(set) var copilot: Loadable<CopilotReview> = .idle
+    /// Repositories where GitHub refused a Copilot review for the repository itself. Kept while the app runs.
+    private static var withoutCopilot: Set<String> = []
     /// True once the head branch was deleted from here, so the button is not offered twice.
     public private(set) var branchDeleted = false
     public let sender = ChangeSender()
@@ -315,7 +319,39 @@ public final class PullRequestStore {
         }
         async let timelineLoad: Void = loadTimeline()
         async let checksLoad: Void = loadChecks()
-        _ = await (timelineLoad, checksLoad)
+        async let copilotLoad: Void = loadCopilot()
+        _ = await (timelineLoad, checksLoad, copilotLoad)
+    }
+
+    /// Fails on its own: the pull request is read and reviewed the same without it.
+    public func loadCopilot() async {
+        do {
+            copilot = .loaded(try await client.copilotReview(of: ref))
+        } catch {
+            copilot = .failed(error)
+        }
+    }
+
+    /// True when Copilot can be asked here: the repository allows an effort, and GitHub has not said,
+    /// since the app started, that this repository gets no Copilot reviews.
+    public var offersCopilot: Bool {
+        copilot.value?.efforts.isEmpty == false && !Self.withoutCopilot.contains(ref.repository)
+    }
+
+    /// The last review Copilot wrote, as an item of the conversation.
+    public var lastCopilotReview: String? {
+        (timeline.value ?? []).reversed().lazy.compactMap { item -> String? in
+            guard case .entry(let entry) = item, entry.reviewID != nil, entry.author?.login == CopilotReview.login else { return nil }
+            return entry.id
+        }.first
+    }
+
+    /// Asks Copilot for a review. GitHub spends the Copilot quota of the person on it.
+    public func requestCopilotReview(effort: CopilotEffort) async {
+        guard let id = pullRequest.value?.nodeId else { return }
+        _ = await sender.run { try await self.client.requestCopilotReview(pullRequestID: id, effort: effort) }
+        if (sender.error as? CopilotReviewRefusal)?.isForRepository == true { Self.withoutCopilot.insert(ref.repository) }
+        await loadCopilot()
     }
 
     public func loadTimeline() async {
