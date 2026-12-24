@@ -241,8 +241,10 @@ struct ReviewersBar: View {
     }
 
     private var picker: some View {
-        ReviewerPicker(store: store, requested: Set(requested.map(\.login)), author: pullRequest.user?.login) {
+        PersonPicker(store: store, excluded: Set(requested.map(\.login) + [pullRequest.user?.login].compactMap { $0 }),
+                     action: { "Request review from \($0)" }) { login in
             isChoosingReviewer = false
+            Task { await store.setReviewRequested(true, login: login) }
         }
     }
 
@@ -325,12 +327,15 @@ struct ReviewerMark: View {
     }
 }
 
-/// Picks a person to ask for a review. Asking sends them a notification, so each row names the action.
-struct ReviewerPicker: View {
+/// Picks a person of the repository, to ask for a review or to assign. Either sends them a
+/// notification, so each row names the action.
+struct PersonPicker: View {
     let store: PullRequestStore
-    let requested: Set<String>
-    let author: String?
-    let done: () -> Void
+    /// People who are not offered: already asked or assigned, and the author for a review.
+    let excluded: Set<String>
+    /// What a row says for a login, for example "Request review from ann".
+    let action: (String) -> String
+    let pick: (String) -> Void
 
     @ViewState private var filter = ""
 
@@ -346,21 +351,18 @@ struct ReviewerPicker: View {
             case .loaded(let people):
                 let typed = filter.trimmingCharacters(in: .whitespaces)
                 let shown = people.filter { person in
-                    person.login != author && !requested.contains(person.login)
+                    !excluded.contains(person.login)
                         && (typed.isEmpty || person.login.localizedCaseInsensitiveContains(typed))
                 }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(shown, id: \.login) { person in
-                            row(person.login, avatar: person.avatarUrl)
-                        }
-                        // The list holds the first 100 people; anyone else can be asked by login.
-                        if !typed.isEmpty, !shown.contains(where: { $0.login.caseInsensitiveCompare(typed) == .orderedSame }) {
-                            row(typed, avatar: nil)
-                        }
+                FittingScroll(maxHeight: 260) {
+                    ForEach(shown, id: \.login) { person in
+                        row(person.login, avatar: person.avatarUrl)
+                    }
+                    // The list holds the first 100 people; anyone else can be asked by login.
+                    if !typed.isEmpty, !shown.contains(where: { $0.login.caseInsensitiveCompare(typed) == .orderedSame }) {
+                        row(typed, avatar: nil)
                     }
                 }
-                .frame(maxHeight: 260)
             }
         }
         .padding(12)
@@ -370,12 +372,11 @@ struct ReviewerPicker: View {
 
     private func row(_ login: String, avatar: URL?) -> some View {
         Button {
-            done()
-            Task { await store.setReviewRequested(true, login: login) }
+            pick(login)
         } label: {
             HStack(spacing: 8) {
                 AvatarView(url: avatar, size: 18)
-                Text("Request review from \(login)")
+                Text(verbatim: action(login))
                 Spacer()
             }
             .contentShape(Rectangle())

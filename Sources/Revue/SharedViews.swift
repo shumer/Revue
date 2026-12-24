@@ -88,6 +88,24 @@ extension View {
     }
 }
 
+/// Rows that scroll once they are taller than `maxHeight`, and are as tall as they are before that.
+/// A plain `ScrollView` in a popover has no height of its own and collapses to a line or two.
+struct FittingScroll<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    @ViewState private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .frame(height: min(contentHeight, maxHeight))
+    }
+}
+
 /// A list fed by a `PagedStore`: rows, the failure or empty state, and the pager.
 struct PagedList<Query: Equatable & Sendable, Item: Identifiable & Sendable, Row: View>: View {
     let store: PagedStore<Query, Item>

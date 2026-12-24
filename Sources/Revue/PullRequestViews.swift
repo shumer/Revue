@@ -305,6 +305,7 @@ struct PullRequestView: View {
             ToolbarItem {
                 ReloadButton {
                     await store.load()
+                    await store.loadDetails()
                     // Pending comments stay; only what GitHub holds is fetched again.
                     if review.files.value != nil { await review.load() } else { await review.loadThreads() }
                 }
@@ -319,8 +320,9 @@ struct PullRequestView: View {
         .onChange(of: review.reviewsWithThreads, initial: true) { store.reviewsWithThreads = review.reviewsWithThreads }
         .task {
             async let threads: Void = review.loadThreads()
+            async let details: Void = store.loadDetails()
             await store.load()
-            await threads
+            _ = await (threads, details)
             // Running checks and a review awaited from Copilot are looked at again without a click,
             // until this screen is left.
             await Polling.every(Polling.checksInterval) {
@@ -420,6 +422,8 @@ struct PullRequestView: View {
                         }
                         ChecksView(checks: store.checks, repository: store.ref.repository, isPlain: true) { await store.loadChecks() }
                         MergeCard(store: store, pullRequest: pullRequest, isMerging: $isMerging, isPlain: true)
+                        Divider()
+                        PullRequestDetailsBar(store: store, pullRequest: pullRequest)
                     }
                     .padding(16)
                 }
@@ -448,6 +452,12 @@ struct PullRequestView: View {
         ChecksView(checks: store.checks, repository: store.ref.repository) { await store.loadChecks() }
             .id(Self.checksAnchor)
         MergeCard(store: store, pullRequest: pullRequest, isMerging: $isMerging)
+        // Folded: under the conversation these blocks would push the comment field a screen away.
+        DisclosureGroup("Details") {
+            PullRequestDetailsBar(store: store, pullRequest: pullRequest)
+                .padding(.top, 8)
+        }
+        .section(isPlain: false)
     }
 
     private static let checksAnchor = "checks"

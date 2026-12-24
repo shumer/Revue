@@ -292,6 +292,14 @@ public final class PullRequestStore {
     /// Nil until loaded; the merge form then offers every method and GitHub decides.
     public private(set) var mergeSettings: MergeSettings?
     public private(set) var reviewerCandidates: Loadable<[Owner]> = .idle
+    /// What the side of the screen shows besides reviewers, checks and merge. Loaded and changed in
+    /// `PullRequestDetailsStore.swift`.
+    public internal(set) var details: Loadable<PullRequestDetails> = .idle
+    /// The projects the pull request is in. Apart from the details, because a token may not be allowed to read them.
+    public internal(set) var projects: Loadable<[String]> = .idle
+    /// The labels and the open milestones of the repository, loaded when their picker is first opened.
+    public internal(set) var repositoryLabels: Loadable<[IssueLabel]> = .idle
+    public internal(set) var milestones: Loadable<[Milestone]> = .idle
     /// Where Copilot stands as a reviewer here.
     public private(set) var copilot: Loadable<CopilotReview> = .idle
     /// Repositories where GitHub refused a Copilot review for the repository itself. Kept while the app runs.
@@ -300,7 +308,7 @@ public final class PullRequestStore {
     public private(set) var branchDeleted = false
     public let sender = ChangeSender()
 
-    private let client: GitHubClient
+    let client: GitHubClient
     /// What the conversation was last built from, kept to build it again when the threads are known.
     @ObservationIgnored private var conversation: (comments: [IssueComment], reviews: [Review], commits: [CommitSummary], events: [TimelineEvent])?
 

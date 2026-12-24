@@ -66,7 +66,21 @@ REST has no call for them. Copilot as a reviewer is GraphQL too (`CopilotReview.
 out of the requested reviewers, so `copilotReview(of:)` reads `reviewRequests` and
 `repositoryCopilotCodeReviewSettings`, and `requestCopilotCodeReview` asks for a review with an effort. That
 mutation answers `success: false` with a `failureReason` instead of an error; it becomes
-`CopilotReviewRefusal`. Reads for them: `repos/{repo}` (allowed
+`CopilotReviewRefusal`.
+
+The rest of the side of a pull request is `PullRequestDetails.swift`: `details(of:)` is one GraphQL request
+(assignees, labels, milestone, participants, the subscription, the issues it closes, the lock, what
+maintainers may do), because REST has no participants, no subscription and no closing issues.
+`projects(of:)` is asked apart, since a classic token needs `read:project` and the rest must not fail with
+it. Changes are REST on the issue of the pull request: `POST` and `DELETE issues/{number}/assignees`,
+`PUT issues/{number}/labels` (the whole list, so `PullRequestDetails.labelNames` builds it from what is
+set), `PATCH issues/{number}` with `milestone` (an explicit null clears it), `PUT` and `DELETE
+issues/{number}/lock`, `PATCH pulls/{number}` with `maintainer_can_modify`, and the GraphQL mutation
+`updateSubscription`. The pickers read `repos/{repo}/labels` and `repos/{repo}/milestones`, once, when
+first opened. In `RevueCore` this is an extension of `PullRequestStore` (`PullRequestDetailsStore.swift`):
+`loadDetails` is called by the screen beside `load`, and each change reads the details back.
+
+Reads for the pull request actions: `repos/{repo}` (allowed
 merge methods, and the `parent` of a fork) and `repos/{repo}/assignees` (who can review). A pull request
 from a fork is created in the original with `head` as "owner:branch"; `PullRequestRules` decides which
 repositories are offered and builds that `head`.

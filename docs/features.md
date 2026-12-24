@@ -284,7 +284,24 @@ are under the header. Every button names what it does, and GitHub's reason is sh
   (no quota left, not installed, already asked). After GitHub says the repository gets no Copilot reviews,
   Copilot is not offered in that repository until the app is started again. If where Copilot stands
   cannot be read, the side column says so and the rest of the screen stays.
-- Editing the title or description, and labels are not built.
+- **Details**, under the merge section of the side column; in a narrower window a folded "Details" card
+  under the merge card. As on the page of the pull request on GitHub, and every change is sent at once:
+  - **Assignees**: who is assigned; "assign yourself" when nobody is; the gear lists the people who can
+    be assigned, with a filter, and a login that is not in the list can be typed. A click on an assigned
+    person offers to remove them.
+  - **Labels**: the labels with their colours; the gear lists the first 100 labels of the repository
+    with a filter, and a click sets or clears one while the list stays open.
+  - **Projects**: the projects the pull request is in, shown only. A classic token reads them only with
+    the `read:project` scope; without it the block says so.
+  - **Milestone**: the milestone; the gear lists the first 100 open milestones, and "No milestone".
+  - **Development**: the issues that merging closes, shown only. One opens on GitHub, because issues are
+    not part of this app. Linking an issue is not built.
+  - **Notifications**: **Subscribe** or **Unsubscribe**. Custom notification settings are not built.
+  - **Participants**: everyone who took part, as avatars with the login on hover.
+  - **Lock conversation...** (asks first) and **Unlock conversation**; for a pull request from a fork,
+    whether maintainers may edit it, which its author can switch.
+  When the details cannot be read, the block says so and offers to try again; the rest of the screen stays.
+- Editing the title or description is not built.
 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
 lists, tables, quotes, code blocks, links and images. GitHub also lets HTML into Markdown, and bots write
