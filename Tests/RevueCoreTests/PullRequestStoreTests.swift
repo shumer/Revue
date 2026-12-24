@@ -56,6 +56,19 @@ struct PullRequestStoreTests {
         #expect(first.map(\.sha) == ["a0", "a1", "a2"])
         #expect(store.commits.value?.count == 4)
 
+        // A review without a summary comes into the conversation once it is known to have started a thread,
+        // and leaves again; nothing is asked from GitHub for that.
+        let asked = transport.requests.count
+        store.reviewsWithThreads = [3, 99]
+        #expect(store.timeline.value?.map(\.id) == ["commits-a0", "review-4", "review-2", "review-3", "comment-1", "commits-a3", "review-6"])
+        guard case .entry(let bare)? = store.timeline.value?[3] else {
+            Issue.record("Expected the review without a summary")
+            return
+        }
+        #expect(bare.reviewID == 3 && bare.body.isEmpty && bare.kind == .reviewed)
+        store.reviewsWithThreads = []
+        #expect(store.timeline.value?.count == 6 && transport.requests.count == asked)
+
         #expect(store.checks.value?.map(\.name) == ["build", "lint", "ci/legacy"])
         #expect(store.checks.value?.map(\.state) == [.success, .pending, .failure])
         #expect(store.checks.value?.last?.detail == "Broken" && store.checks.value?.first?.detail == "GitHub Actions")

@@ -164,7 +164,15 @@ such a screen is not in the path, and it is rebuilt as soon as a link on it push
 
 `MarkdownText` is the one view that shows Markdown, and the only one that knows the renderer: MarkdownUI
 with its GitHub theme. MarkdownUI uses `@State`, so it builds only with Xcode installed and selected
-(see CLAUDE.md).
+(see CLAUDE.md). The renderer shows HTML as text, so `MarkdownText` first asks `MarkdownContent`
+(RevueCore, pure, tested) for the text as blocks: Markdown with the HTML that has a plain form turned into
+it, and the `<details>` sections, which the view folds.
+
+The threads on lines belong to `ReviewStore`, which the pull request screen loads together with the
+conversation. A thread knows the review that started it (`reviewID`), and the conversation shows it under
+that review with the same `ThreadView` the diff uses. `PullRequestStore` is told which reviews started a
+thread (`reviewsWithThreads`) and builds the conversation again from what it already loaded, because a
+review without a summary is in it only then.
 
 `Loadable` is the shared idle, loading, loaded, failed state. `ErrorText` (in the app) is the one place that
 turns an error into text for the user.

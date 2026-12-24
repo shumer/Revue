@@ -32,8 +32,16 @@ public struct ReviewThread: Decodable, Equatable, Identifiable, Sendable {
         public let createdAt: Date
         public let url: URL
         public let author: Owner?
+        /// The review this comment was sent with.
+        let pullRequestReview: ReviewID?
+        /// The part of the diff the comment was written on, up to its line.
+        public let diffHunk: String?
 
         public var id: URL { url }
+    }
+
+    struct ReviewID: Decodable, Equatable, Sendable {
+        let databaseId: Int?
     }
 
     struct Comments: Decodable, Equatable, Sendable {
@@ -53,6 +61,8 @@ public struct ReviewThread: Decodable, Equatable, Identifiable, Sendable {
     let comments: Comments
 
     public var replies: [Comment] { comments.nodes }
+    /// The review that started the thread; the conversation shows the thread under it.
+    public var reviewID: Int? { replies.first?.pullRequestReview?.databaseId }
 }
 
 public enum ReviewEvent: String, Codable, CaseIterable, Sendable {
@@ -114,7 +124,8 @@ extension GitHubClient {
                 reviewThreads(first: 50, after: $after) {
                   pageInfo { hasNextPage endCursor }
                   nodes { id isResolved isOutdated path line diffSide viewerCanResolve viewerCanUnresolve
-                    comments(first: 100) { nodes { databaseId body createdAt url author { login avatarUrl } } } }
+                    comments(first: 100) { nodes { databaseId body createdAt url diffHunk author { login avatarUrl }
+                      pullRequestReview { databaseId } } } }
                 } } }
             }
             """

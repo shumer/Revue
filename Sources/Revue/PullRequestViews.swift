@@ -132,10 +132,7 @@ struct PullRequestListView: View {
                                     .help(signals.comments == 1 ? "1 comment" : "\(signals.comments) comments")
                                 // Threads on lines still waiting for an answer or a fix are what a reviewer comes back for.
                                 if signals.openThreads > 0 {
-                                    Label(signals.openThreads == 1 ? "1 open thread" : "\(signals.openThreads) open threads",
-                                          systemImage: "bubble.left.and.exclamationmark.bubble.right")
-                                        .labelStyle(.titleAndIcon)
-                                        .foregroundStyle(Color.caution)
+                                    OpenThreadsLabel(count: signals.openThreads)
                                         .help("Threads on lines of the diff that are not resolved")
                                 }
                             }
@@ -224,6 +221,17 @@ struct PullRequestQueueView: View {
     }
 }
 
+/// How many threads on lines nobody resolved yet.
+struct OpenThreadsLabel: View {
+    let count: Int
+
+    var body: some View {
+        Label(count == 1 ? "1 open thread" : "\(count) open threads", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(Color.caution)
+    }
+}
+
 struct PullRequestView: View {
     private enum Tab: Hashable { case conversation, commits, files }
 
@@ -236,6 +244,8 @@ struct PullRequestView: View {
     @ViewState private var isWide = false
     /// Bumped by a click on the checks in the header, to bring the checks card into view.
     @ViewState private var checksSignal = 0
+    /// Bumped by a click on the open threads above the conversation, to bring the first of them into view.
+    @ViewState private var threadSignal = 0
 
     init(ref: PullRequestRef, client: GitHubClient) {
         _store = ViewState(initialValue: PullRequestStore(ref: ref, client: client))
@@ -294,7 +304,7 @@ struct PullRequestView: View {
                 ReloadButton {
                     await store.load()
                     // Pending comments stay; only what GitHub holds is fetched again.
-                    if review.files.value != nil { await review.load() }
+                    if review.files.value != nil { await review.load() } else { await review.loadThreads() }
                 }
             }
             if let pullRequest = store.pullRequest.value {
@@ -303,8 +313,12 @@ struct PullRequestView: View {
             ToolbarItem { OpenOnGitHubButton(url: store.pullRequest.value?.htmlUrl) }
         }
         .tabShortcuts([Tab.conversation, .commits, .files], selection: $tab)
+        // A review without a summary is in the conversation only when it started a thread.
+        .onChange(of: review.reviewsWithThreads, initial: true) { store.reviewsWithThreads = review.reviewsWithThreads }
         .task {
+            async let threads: Void = review.loadThreads()
             await store.load()
+            await threads
             // Running checks are looked at again without a click, until this screen is left.
             await Polling.every(Polling.checksInterval) { await store.refreshRunningChecks() }
         }
@@ -382,6 +396,9 @@ struct PullRequestView: View {
                 .onChange(of: checksSignal) {
                     withAnimation { proxy.scrollTo(Self.checksAnchor, anchor: .top) }
                 }
+                .onChange(of: threadSignal) {
+                    if let thread = firstOpenThread { withAnimation { proxy.scrollTo(thread.id, anchor: .top) } }
+                }
             }
             if isWide {
                 Divider()
@@ -405,6 +422,16 @@ struct PullRequestView: View {
         .frame(maxWidth: .infinity)
         // On the screen, not on the card: a card scrolled out of a lazy stack would not show it.
         .refusalAlert(store.sender, isHeld: isMerging)
+        // A reply or a resolve sent from a thread in the conversation.
+        .refusalAlert(review.sender)
+    }
+
+    /// The first unresolved thread that the conversation shows: one whose review is among the loaded ones.
+    private var firstOpenThread: ReviewThread? {
+        let shown = Set((store.timeline.value ?? []).compactMap { item -> Int? in
+            if case .entry(let entry) = item { entry.reviewID } else { nil }
+        })
+        return review.openThreads.first { $0.reviewID.map(shown.contains) == true }
     }
 
     /// The checks and the merge card under the conversation, where there is no room beside it.
@@ -419,6 +446,17 @@ struct PullRequestView: View {
 
     private func conversationItems(_ pullRequest: PullRequest) -> some View {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if !review.openThreads.isEmpty {
+                    HStack(spacing: 12) {
+                        OpenThreadsLabel(count: review.openThreads.count)
+                        if firstOpenThread != nil {
+                            Button("Show the first") { threadSignal += 1 }
+                                .buttonStyle(.link)
+                        }
+                    }
+                    .font(.callout)
+                    .padding(.horizontal, 12)
+                }
                 CommentCard(author: pullRequest.user, action: "opened this pull request", date: pullRequest.createdAt,
                             text: PullRequestBody.withoutRepeatedTitle(pullRequest.body ?? "", title: pullRequest.title), tint: nil)
                 switch store.timeline {
@@ -431,12 +469,22 @@ struct PullRequestView: View {
                         switch item {
                         case .entry(let entry):
                             CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint)
+                            // The comments a review left on lines, where they can be answered and resolved.
+                            if let id = entry.reviewID {
+                                ForEach(review.threads(startedBy: id)) { thread in
+                                    ThreadView(thread: thread, store: review, showsPlace: true)
+                                        .padding(.leading, 24)
+                                }
+                            }
                         case .commits(let commits):
                             pushedCommits(commits)
                         case .event(let event):
                             EventRow(event: event)
                         }
                     }
+                    HStack(spacing: 12) { ThreadsProblem(store: review) }
+                        .font(.callout)
+                        .padding(.horizontal, 12)
                     if store.timelineIsCut {
                         Label("This conversation is longer than what is loaded here. Open it on GitHub for the rest.", systemImage: "ellipsis.circle")
                             .font(.callout).foregroundStyle(.secondary)

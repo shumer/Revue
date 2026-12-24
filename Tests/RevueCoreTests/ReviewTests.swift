@@ -14,8 +14,39 @@ struct ReviewTests {
         return #"{"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": \#(next != nil), "endCursor": \#(cursor)}, "nodes": [\#(nodes)]}}}}}"#
     }
 
-    private func thread(_ id: String, line: String, side: String = "RIGHT", resolved: Bool = false) -> String {
-        #"{"id": "\#(id)", "isResolved": \#(resolved), "isOutdated": false, "path": "a.swift", "line": \#(line), "diffSide": "\#(side)", "viewerCanResolve": true, "viewerCanUnresolve": true, "comments": {"nodes": [{"databaseId": 11, "body": "Why?", "createdAt": "2026-12-01T10:00:00Z", "url": "https://github.com/c/\#(id)", "author": {"login": "a"}}]}}"#
+    private func thread(_ id: String, line: String, side: String = "RIGHT", resolved: Bool = false, review: String = "") -> String {
+        #"{"id": "\#(id)", "isResolved": \#(resolved), "isOutdated": false, "path": "a.swift", "line": \#(line), "diffSide": "\#(side)", "viewerCanResolve": true, "viewerCanUnresolve": true, "comments": {"nodes": [{"databaseId": 11, "body": "Why?", "createdAt": "2026-12-01T10:00:00Z", "url": "https://github.com/c/\#(id)", "author": {"login": "a"}\#(review)}]}}"#
+    }
+
+    @Test func threadsAreFoundByTheReviewThatStartedThem() async {
+        let nodes = [
+            thread("T1", line: "11", review: #", "pullRequestReview": {"databaseId": 5}, "diffHunk": "@@ -1,2 +1,3 @@\n a\n+b""#),
+            thread("T2", line: "12", resolved: true, review: #", "pullRequestReview": {"databaseId": 5}"#),
+            thread("T3", line: "13", review: #", "pullRequestReview": {"databaseId": 6}"#),
+            // A comment GitHub ties to no review, and one whose review has no number.
+            thread("T4", line: "14"),
+            thread("T5", line: "15", resolved: true, review: #", "pullRequestReview": {"databaseId": null}"#)
+        ].joined(separator: ", ")
+        let transport = StubTransport(replies: ["/graphql": .init(body: threadsJSON(nodes))])
+        let store = ReviewStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        #expect(store.reviewsWithThreads.isEmpty && store.openThreads.isEmpty && store.threads(startedBy: 5).isEmpty)
+
+        await store.loadThreads()
+        #expect(store.threads(startedBy: 5).map(\.id) == ["T1", "T2"] && store.threads(startedBy: 7).isEmpty)
+        #expect(store.reviewsWithThreads == [5, 6])
+        #expect(store.openThreads.map(\.id) == ["T1", "T3", "T4"])
+        #expect(store.threads(startedBy: 5).first?.replies.first?.diffHunk == "@@ -1,2 +1,3 @@\n a\n+b")
+        let sent = transport.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        #expect(sent.contains("pullRequestReview { databaseId }") && sent.contains("diffHunk"))
+    }
+
+    @Test func theTailOfAHunkIsItsLastLinesWithoutTheHeader() {
+        let hunk = "@@ -10,4 +10,5 @@ func a()\n one\n two\n-three\n+four\n+five"
+        #expect(DiffParser.tail(ofHunk: hunk).map(\.text) == ["two", "three", "four", "five"])
+        #expect(DiffParser.tail(ofHunk: hunk).map(\.kind) == [.context, .deletion, .addition, .addition])
+        #expect(DiffParser.tail(ofHunk: hunk).last?.newNumber == 13)
+        #expect(DiffParser.tail(ofHunk: hunk, lines: 9).count == 5)
+        #expect(DiffParser.tail(ofHunk: "@@ -1 +1 @@").isEmpty && DiffParser.tail(ofHunk: "").isEmpty)
     }
 
     @Test func parsesNumbersOnBothSidesAndSkipsNoNewlineMarker() {

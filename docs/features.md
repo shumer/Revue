@@ -152,8 +152,15 @@ Opens from any pull request list and takes the whole right side, with Back to re
 - **Conversation**: laid out like the pull request page on GitHub. The description first (without a
   first heading that only repeats the title), then comments,
   submitted reviews, pushed commits and events in the order they happened; commits with nothing between
-  them are one block, and each opens its commit. Approvals and change requests are marked. A review that
-  only carries inline comments is not shown here; it belongs to the diff.
+  them are one block, and each opens its commit. Approvals and change requests are marked.
+  Under a review are the threads it started on lines, as on GitHub: the file and the line, the last four
+  lines of the code the comment was written on, the comments, **Reply...** and **Resolve thread** or
+  **Unresolve thread**. A resolved thread is folded into one line ("Resolved", who started it, how many
+  comments) with **Show**; one whose code has changed since is marked "Outdated". A review without a
+  summary is shown when it started a thread, and left out when it is only a reply in one.
+  When some threads are not resolved, a line above the description says how many, and **Show the first**
+  scrolls to the first of them. If the threads cannot be loaded, the conversation says so and offers to
+  try again; the rest of it stays.
   The text is laid out in a column up to 860 points wide, however wide the window is.
   Events are one line each, and several of one kind that one person made within a minute are one line
   ("requested a review from a, b and c"): a review requested or taken back, a label added or removed, a force push, a
@@ -239,8 +246,8 @@ Hands the pull request to the Claude app for a review with the whole code at han
   changes**), which sends the summary and every pending comment in one request. Request changes
   needs a summary; Comment needs a summary or at least one pending comment. If GitHub refuses (for example
   approving your own pull request), its reason is shown and nothing is lost.
-- Existing threads are shown under their line. A thread can be replied to (sent at once) and resolved or
-  reopened. Resolved threads start folded. Threads whose line is no longer in the diff are listed under the
+- Existing threads are shown under their line (and under their review in the conversation). A thread can
+  be replied to (sent at once) and resolved or reopened. Resolved threads start folded. Threads whose line is no longer in the diff are listed under the
   file.
 - A comment can be attached to one line. Multi-line comments and suggestions are not built.
 
@@ -266,7 +273,12 @@ are under the header. Every button names what it does, and GitHub's reason is sh
 - Editing the title or description, and labels are not built.
 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
-lists, tables, quotes, code blocks, links and images.
+lists, tables, quotes, code blocks, links and images. GitHub also lets HTML into Markdown, and bots write
+with it, so what has a plain form is turned into it first: a `<details>` section folds and unfolds under
+its summary (open when it says `open`), a `<picture>` is replaced by its caption, an `<img>` and an `<a>`
+become a Markdown image and link, bold, italic, code, line breaks and paragraphs become their Markdown,
+`<sub>` and `<sup>` lose their tags, and comments (`<!-- -->`) are dropped. Code is left as written. Other
+HTML (a table written in tags, for example) is still shown as text.
 
 ## Check
 

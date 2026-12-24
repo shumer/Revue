@@ -123,6 +123,20 @@ public final class ReviewStore {
         }
     }
 
+    /// The threads a review started, in the order GitHub lists them.
+    public func threads(startedBy reviewID: Int) -> [ReviewThread] {
+        (threads.value ?? []).filter { $0.reviewID == reviewID }
+    }
+
+    public var reviewsWithThreads: Set<Int> {
+        Set((threads.value ?? []).compactMap(\.reviewID))
+    }
+
+    /// The threads nobody resolved yet.
+    public var openThreads: [ReviewThread] {
+        (threads.value ?? []).filter { !$0.isResolved }
+    }
+
     public func threadCount(in path: String) -> Int {
         (threads.value ?? []).count { $0.path == path && !$0.isResolved }
     }

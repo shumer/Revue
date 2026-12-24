@@ -31,7 +31,8 @@ struct FilesChangedView: View {
             }
         }
         .task {
-            if store.files.value == nil { await store.load() }
+            // The threads are loaded by the pull request screen, which shows them in the conversation too.
+            if store.files.value == nil { await store.loadFiles() }
         }
         .sheet(isPresented: $isFinishing) {
             ReviewSheet(store: store, commitID: pullRequest.head.sha, onSubmitted: onSubmitted)
@@ -51,18 +52,27 @@ struct FilesChangedView: View {
             if store.filesTruncated {
                 Text("First \(files.count) files, the rest are on GitHub").foregroundStyle(.secondary)
             }
-            if let error = store.threads.error {
-                Label("Comments could not be loaded: \(ErrorText.describe(error))", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(Color.caution)
-                    .lineLimit(1)
-                Button("Try again") { Task { await store.loadThreads() } }
-                    .buttonStyle(.link)
-            }
+            ThreadsProblem(store: store)
             Spacer()
         }
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+/// Says that the threads on lines did not load, and offers to try again. Nothing when they did.
+struct ThreadsProblem: View {
+    let store: ReviewStore
+
+    var body: some View {
+        if let error = store.threads.error {
+            Label("Comments on lines could not be loaded: \(ErrorText.describe(error))", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(Color.caution)
+                .lineLimit(1)
+            Button("Try again") { Task { await store.loadThreads() } }
+                .buttonStyle(.link)
+        }
     }
 }
 
@@ -313,6 +323,8 @@ struct DiffLineRow: View {
 struct ThreadView: View {
     let thread: ReviewThread
     let store: ReviewStore
+    /// In the conversation the thread stands away from its line, so it names the file and shows the code.
+    var showsPlace = false
 
     @ViewState private var isExpanded: Bool?
     @ViewState private var isReplying = false
@@ -321,6 +333,14 @@ struct ThreadView: View {
         // A resolved thread starts folded, as on GitHub.
         let expanded = isExpanded ?? !thread.isResolved
         VStack(alignment: .leading, spacing: 8) {
+            if showsPlace {
+                Text(verbatim: thread.line.map { "\(thread.path):\($0)" } ?? thread.path)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .textSelection(.enabled)
+            }
             HStack(spacing: 8) {
                 if thread.isResolved {
                     Label("Resolved", systemImage: "checkmark.circle").foregroundStyle(Color.added)
@@ -341,6 +361,14 @@ struct ThreadView: View {
             }
             .font(.callout)
             if expanded {
+                if showsPlace, let hunk = thread.replies.first?.diffHunk {
+                    VStack(spacing: 0) {
+                        ForEach(DiffParser.tail(ofHunk: hunk)) { line in
+                            DiffLineRow(line: line, text: nil, canComment: false) {}
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
                 ForEach(thread.replies) { comment in
                     CommentCard(author: comment.author, action: "commented", date: comment.createdAt, text: comment.body, tint: nil)
                 }

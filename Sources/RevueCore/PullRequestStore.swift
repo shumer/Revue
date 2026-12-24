@@ -14,6 +14,8 @@ public struct TimelineEntry: Identifiable, Equatable, Sendable {
     public let body: String
     public let date: Date
     public let htmlUrl: URL
+    /// Set for a review; its threads are shown under it.
+    public var reviewID: Int?
 }
 
 /// One line of a pull request conversation: someone asked for a review, added a label, pushed over the branch.
@@ -247,7 +249,9 @@ public enum Timeline {
     }
 
     /// Comments and reviews in the order they happened.
-    public static func merge(comments: [IssueComment], reviews: [Review]) -> [TimelineEntry] {
+    /// A review that only comments and has no summary is left out, unless it started a thread
+    /// (`withThreads`): then it is where that thread is shown.
+    public static func merge(comments: [IssueComment], reviews: [Review], withThreads: Set<Int> = []) -> [TimelineEntry] {
         let fromComments = comments.map {
             TimelineEntry(id: "comment-\($0.id)", kind: .comment, author: $0.user, body: $0.body ?? "", date: $0.createdAt, htmlUrl: $0.htmlUrl)
         }
@@ -261,12 +265,13 @@ public enum Timeline {
             case "CHANGES_REQUESTED": kind = .changesRequested
             case "DISMISSED": kind = .dismissed
             case "COMMENTED":
-                // Without a summary this review only carries inline comments, which belong to the diff.
-                guard !body.isEmpty else { return nil }
+                // Without a summary and without a thread of its own this review is only a reply in a thread.
+                guard !body.isEmpty || withThreads.contains(review.id) else { return nil }
                 kind = .reviewed
             default: return nil
             }
-            return TimelineEntry(id: "review-\(review.id)", kind: kind, author: review.user, body: body, date: date, htmlUrl: review.htmlUrl)
+            return TimelineEntry(id: "review-\(review.id)", kind: kind, author: review.user, body: body, date: date, htmlUrl: review.htmlUrl,
+                                 reviewID: review.id)
         }
         return (fromComments + fromReviews).sorted { $0.date < $1.date }
     }
@@ -292,6 +297,8 @@ public final class PullRequestStore {
     public let sender = ChangeSender()
 
     private let client: GitHubClient
+    /// What the conversation was last built from, kept to build it again when the threads are known.
+    @ObservationIgnored private var conversation: (comments: [IssueComment], reviews: [Review], commits: [CommitSummary], events: [TimelineEvent])?
 
     public init(ref: PullRequestRef, client: GitHubClient) {
         self.ref = ref
@@ -321,11 +328,23 @@ public final class PullRequestStore {
             let (commentPage, reviewPage, commitPage, eventPage) = try await (comments, reviews, pushed, happened)
             commits = .loaded(commitPage.items)
             timelineIsCut = commentPage.hasNext || reviewPage.hasNext || commitPage.hasNext || eventPage.hasNext
-            timeline = .loaded(Timeline.items(entries: Timeline.merge(comments: commentPage.items, reviews: reviewPage.items),
-                                              commits: commitPage.items, events: Timeline.events(eventPage.items)))
+            conversation = (commentPage.items, reviewPage.items, commitPage.items, Timeline.events(eventPage.items))
+            buildTimeline()
         } catch {
             timeline = .failed(error)
         }
+    }
+
+    /// The reviews that started a thread on a line. The threads are loaded by the review store; told here,
+    /// because a review without a summary is in the conversation only for its threads.
+    public var reviewsWithThreads: Set<Int> = [] {
+        didSet { if reviewsWithThreads != oldValue { buildTimeline() } }
+    }
+
+    private func buildTimeline() {
+        guard let conversation else { return }
+        let entries = Timeline.merge(comments: conversation.comments, reviews: conversation.reviews, withThreads: reviewsWithThreads)
+        timeline = .loaded(Timeline.items(entries: entries, commits: conversation.commits, events: conversation.events))
     }
 
     /// The checks of the commit that is on screen. A token may be allowed to read the pull request

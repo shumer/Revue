@@ -43,6 +43,11 @@ public struct DiffLine: Equatable, Identifiable, Sendable {
 }
 
 public enum DiffParser {
+    /// The last lines of the hunk a comment was written on: the commented line and a few before it.
+    public static func tail(ofHunk hunk: String, lines count: Int = 4) -> [DiffLine] {
+        Array(parse(hunk).filter { $0.kind != .hunk }.suffix(count))
+    }
+
     /// Turns the `patch` of a changed file into lines with their numbers on both sides.
     public static func parse(_ patch: String) -> [DiffLine] {
         var lines: [DiffLine] = []
