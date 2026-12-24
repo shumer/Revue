@@ -151,6 +151,8 @@ struct PullRequestListView: View {
                 .padding(.vertical, 6)
             }
         }
+        // Checks, reviews and comment counts change while the list is open.
+        .refreshed { await store.refresh() }
     }
 }
 
@@ -319,8 +321,12 @@ struct PullRequestView: View {
             async let threads: Void = review.loadThreads()
             await store.load()
             await threads
-            // Running checks are looked at again without a click, until this screen is left.
-            await Polling.every(Polling.checksInterval) { await store.refreshRunningChecks() }
+            // Running checks and a review awaited from Copilot are looked at again without a click,
+            // until this screen is left.
+            await Polling.every(Polling.checksInterval) {
+                await store.refreshRunningChecks()
+                if await store.refreshAwaitedCopilot() { await review.loadThreads() }
+            }
         }
     }
 

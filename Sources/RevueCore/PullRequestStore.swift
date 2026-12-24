@@ -351,7 +351,20 @@ public final class PullRequestStore {
         guard let id = pullRequest.value?.nodeId else { return }
         _ = await sender.run { try await self.client.requestCopilotReview(pullRequestID: id, effort: effort) }
         if (sender.error as? CopilotReviewRefusal)?.isForRepository == true { Self.withoutCopilot.insert(ref.repository) }
+        // The conversation as well: GitHub adds "requested a review from Copilot" to it.
+        async let stand: Void = loadCopilot()
+        async let conversation: Void = loadTimeline()
+        _ = await (stand, conversation)
+    }
+
+    /// Called every few seconds while the screen is open. Does nothing unless Copilot is asked for a review;
+    /// once the review came, the conversation is read again. True then, so the threads can be read again too.
+    public func refreshAwaitedCopilot() async -> Bool {
+        guard copilot.value?.isRequested == true else { return false }
         await loadCopilot()
+        guard copilot.value?.isRequested == false else { return false }
+        await loadTimeline()
+        return true
     }
 
     public func loadTimeline() async {

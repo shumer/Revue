@@ -37,6 +37,21 @@ public final class PagedStore<Query: Equatable & Sendable, Item: Sendable> {
         await load(page: page)
     }
 
+    /// Reads the page on screen again without showing that it loads: the rows change in place.
+    /// For a list that is looked at again on a timer. Does nothing before the first load, while one
+    /// is on its way and after a failure, which the person sees and retries.
+    public func refresh() async {
+        guard state.value != nil, !state.isLoading else { return }
+        let query = query, page = page
+        // Losing this error is right: the list on screen stays as it is, nobody asked for this read,
+        // and the next load the person starts shows the failure.
+        guard let result = try? await loader(query, page) else { return }
+        // The person moved on while this was on its way; what they asked for wins.
+        guard query == self.query, page == self.page, !state.isLoading else { return }
+        items = result.items
+        pageCount = max(result.pageCount ?? page, page)
+    }
+
     private func load(page: Int) async {
         let query = query
         self.page = page

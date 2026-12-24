@@ -99,6 +99,10 @@ Four tabs: Code, Commits, Pull requests, Releases.
   requested or review required, then how many comments it has and, in orange, how many threads on lines
   are not resolved (counted among its first 100 threads). The marks of a whole page come in one extra request; when it fails the
   list shows without them. The two queues in the sidebar show the same.
+  These lists, and the list of releases, keep themselves current: the page on screen is read again when
+  the window comes to the front and every minute while it stays there, and the rows change in place
+  without dimming. A window in the background asks GitHub for nothing. A read that fails this way leaves
+  the list as it is.
   - **New pull request...**: where the changes come from and where they go, each a repository and a branch,
     then a title, a description and "Create as draft". The repositories offered are the original, the
     repository on screen when it is a fork, and your own fork of it. Opened from a fork, or when you have a
@@ -274,7 +278,8 @@ are under the header. Every button names what it does, and GitHub's reason is sh
   menu that asks it for a review at one of the efforts the repository allows (Lite, Balanced, Max,
   Adaptive; the one a review gets by default is marked). GitHub offers no choice of a model. Asking sends
   the request at once and spends the Copilot quota. While the review is awaited Copilot has a clock and
-  cannot be asked again; the clock goes when the pull request is reloaded after the review came. **Show
+  cannot be asked again. The request shows in the conversation at once, and while the review is awaited
+  the screen looks every 15 seconds whether it came: then the review and its threads appear and the clock goes. **Show
   its last review** in the same menu scrolls the conversation to it. A refusal is shown with its reason
   (no quota left, not installed, already asked). After GitHub says the repository gets no Copilot reviews,
   Copilot is not offered in that repository until the app is started again. If where Copilot stands

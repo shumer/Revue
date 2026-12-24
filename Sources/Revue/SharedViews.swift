@@ -67,6 +67,27 @@ struct PagerView: View {
     }
 }
 
+/// Keeps a list current without a click: `refresh` is called when the window comes to the front and
+/// every minute while it stays there. A window in the background asks GitHub for nothing.
+private struct QuietRefresh: ViewModifier {
+    @Environment(\.appearsActive) private var isActive
+    let refresh: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content.task(id: isActive) {
+            guard isActive else { return }
+            await refresh()
+            await Polling.every(Polling.listInterval, refresh)
+        }
+    }
+}
+
+extension View {
+    func refreshed(_ refresh: @escaping @MainActor () async -> Void) -> some View {
+        modifier(QuietRefresh(refresh: refresh))
+    }
+}
+
 /// A list fed by a `PagedStore`: rows, the failure or empty state, and the pager.
 struct PagedList<Query: Equatable & Sendable, Item: Identifiable & Sendable, Row: View>: View {
     let store: PagedStore<Query, Item>

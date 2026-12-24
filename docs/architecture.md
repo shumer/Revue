@@ -133,7 +133,11 @@ and a loader, not a new store. `Timeline.merge` turns comments and reviews into 
 
 Nothing is pushed by GitHub, so what changes by itself is polled: `Polling.every` repeats a call until the
 task of the screen is cancelled. The pull request and the check screen use it every 15 seconds, and the
-stores ask GitHub only while a check is running (`refreshRunningChecks`, `refreshIfRunning`).
+stores ask GitHub only while a check is running (`refreshRunningChecks`, `refreshIfRunning`) or a review
+is awaited from Copilot (`refreshAwaitedCopilot`). The lists of pull requests and of releases use the
+`refreshed` view modifier: `PagedStore.refresh` reads the page on screen again without the loading state,
+when the window becomes active and every 60 seconds while it is (`Polling.listInterval`; the queues go
+through search, which allows 30 requests a minute).
 
 The menu bar reaches the window through `AppCommands` (in the app target): "Quick Open..." and "Back" set
 a value there and `RootView` watches it. Shortcuts that belong to one screen (reload, tabs, open on GitHub)

@@ -35,6 +35,8 @@ struct ReleasesView: View {
         }
         // Also on the way back from a release, which may have been changed or deleted there.
         .onAppear { Task { await store.reload() } }
+        // The mark of a build that is still running changes without a click.
+        .refreshed { await store.refresh() }
         .sheet(isPresented: $isCreating) {
             ReleaseSheet(repository: repository, branches: branches, editing: nil, client: client) { release in
                 // The new release opens at once; the list is read again when it comes back into view.

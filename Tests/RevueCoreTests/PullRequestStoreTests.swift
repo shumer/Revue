@@ -369,10 +369,11 @@ struct PullRequestStoreTests {
             let reviews = #"[{"id": 2, "user": {"login": "copilot-pull-request-reviewer[bot]"}, "body": "First", "state": "COMMENTED", "submitted_at": "2026-12-01T11:00:00Z", "html_url": "https://github.com/r/2"}, {"id": 3, "user": {"login": "copilot-pull-request-reviewer[bot]"}, "body": "Second", "state": "COMMENTED", "submitted_at": "2026-12-01T12:00:00Z", "html_url": "https://github.com/r/3"}, {"id": 4, "user": {"login": "ann"}, "body": "Mine", "state": "COMMENTED", "submitted_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/r/4"}]"#
             let transport = StubTransport(sequences: [
                 "/repos/\(repository)/pulls/7": [.init(body: pull)],
-                "/repos/\(repository)/issues/7/comments": [.init(body: "[]")],
-                "/repos/\(repository)/pulls/7/reviews": [.init(body: reviews)],
-                "/repos/\(repository)/pulls/7/commits": [.init(body: "[]")],
-                "/repos/\(repository)/issues/7/events": [.init(body: "[]")],
+                // The conversation is read with the load, with the request and when the review came.
+                "/repos/\(repository)/issues/7/comments": Array(repeating: .init(body: "[]"), count: 3),
+                "/repos/\(repository)/pulls/7/reviews": Array(repeating: .init(body: reviews), count: 3),
+                "/repos/\(repository)/pulls/7/commits": Array(repeating: .init(body: "[]"), count: 3),
+                "/repos/\(repository)/issues/7/events": Array(repeating: .init(body: "[]"), count: 3),
                 "/graphql": graphQL
             ])
             return (PullRequestStore(ref: PullRequestRef(repository: repository, number: 7), client: GitHubClient(token: "t", transport: transport)), transport)
@@ -381,7 +382,7 @@ struct PullRequestStoreTests {
 
         // Offered, asked, and then seen as asked.
         let (asked, transport) = store("octo/asked", pull: withID, graphQL: [
-            stand(false), .init(body: #"{"data": {"request": {"success": true, "failureReason": null}}}"#), stand(true)
+            stand(false), .init(body: #"{"data": {"request": {"success": true, "failureReason": null}}}"#), stand(true), stand(true), stand(false)
         ])
         #expect(!asked.offersCopilot && asked.lastCopilotReview == nil)
         await asked.load()
@@ -391,6 +392,15 @@ struct PullRequestStoreTests {
         #expect(asked.sender.error == nil && asked.copilot.value?.isRequested == true)
         let sent = transport.requests.compactMap { $0.httpBody.flatMap { String(data: $0, encoding: .utf8) } }
         #expect(sent.contains { $0.contains("requestCopilotCodeReview") && $0.contains("PR_7") && $0.contains("MAX") })
+        // The conversation was read again with the request, for the line GitHub adds to it.
+        func conversationReads() -> Int { transport.requests.count { $0.url?.path == "/repos/octo/asked/issues/7/events" } }
+        #expect(conversationReads() == 2)
+        // Still awaited: only where Copilot stands is asked. Then the review came: the conversation is read again.
+        #expect(await asked.refreshAwaitedCopilot() == false && conversationReads() == 2)
+        #expect(await asked.refreshAwaitedCopilot() == true && conversationReads() == 3 && asked.copilot.value?.isRequested == false)
+        // Nobody is awaited any more, so nothing is asked.
+        let quiet = transport.requests.count
+        #expect(await asked.refreshAwaitedCopilot() == false && transport.requests.count == quiet)
 
         // Out of quota: the refusal is shown, and Copilot stays on offer.
         let (refused, _) = store("octo/refused", pull: withID, graphQL: [
