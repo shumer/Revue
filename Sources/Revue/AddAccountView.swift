@@ -18,12 +18,7 @@ struct AddAccountView: View {
     @ViewState private var phase = Phase.editing
     @ViewState private var errorMessage: String?
 
-    private var baseURL: URL? {
-        guard let url = URL(string: apiAddress.trimmingCharacters(in: .whitespaces)), url.scheme == "https", url.host() != nil else {
-            return nil
-        }
-        return url
-    }
+    private var baseURL: URL? { TokenReport.apiAddress(apiAddress) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -139,7 +134,7 @@ struct TokenReportView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            ForEach(warnings, id: \.self) { warning in
+            ForEach(report.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(Color.caution)
@@ -148,24 +143,5 @@ struct TokenReportView: View {
         }
         .padding(12)
         .cardStyle()
-    }
-
-    private var warnings: [String] {
-        var result: [String] = []
-        if !report.missingScopes.isEmpty {
-            result.append("Missing scopes: \(report.missingScopes.joined(separator: ", ")). Some features will not work.")
-        }
-        switch report.sso {
-        case .authorized:
-            break
-        case .partial(let count):
-            result.append("Not authorized for single sign-on in \(count) organization(s). Their repositories stay hidden until you authorize the token on GitHub.")
-        case .required:
-            result.append("Single sign-on authorization is required. Authorize the token for the organization on GitHub.")
-        }
-        if report.kind == .fineGrained {
-            result.append("A fine-grained token only sees the repositories and permissions selected when it was created.")
-        }
-        return result
     }
 }
