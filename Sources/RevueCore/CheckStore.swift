@@ -38,6 +38,17 @@ public enum JobLog {
         }
     }
 
+    /// Why the log is not on screen, for the person reading. 404 and 410 are how GitHub says that it no
+    /// longer keeps the log.
+    public static func unavailable(_ error: any Error) -> String {
+        switch error {
+        case GitHubError.http(status: 404, _), GitHubError.http(status: 410, _):
+            "GitHub no longer keeps the log of this job, or the token may not read Actions."
+        default:
+            ErrorText.describe(error)
+        }
+    }
+
     /// "2026-12-10T11:22:33.1234567Z text" becomes "text". A line that does not start like that is left alone.
     private static func withoutTimestamp(_ line: Substring) -> Substring {
         guard let space = line.firstIndex(of: " ") else { return line }

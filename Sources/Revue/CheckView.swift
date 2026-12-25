@@ -176,13 +176,7 @@ struct CheckView: View {
             ContentUnavailableView {
                 Label("The log could not be loaded", systemImage: "doc.text")
             } description: {
-                // 404 and 410 are how GitHub says that it no longer keeps the log.
-                switch error {
-                case GitHubError.http(status: 404, _), GitHubError.http(status: 410, _):
-                    Text("GitHub no longer keeps the log of this job, or the token may not read Actions.")
-                default:
-                    Text(ErrorText.describe(error))
-                }
+                Text(JobLog.unavailable(error))
             } actions: {
                 Button("Try again") { Task { await store.loadLog() } }
             }

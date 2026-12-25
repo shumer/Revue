@@ -312,19 +312,13 @@ struct PersonPicker: View {
             case .failed(let error):
                 Text(ErrorText.describe(error)).font(.callout).foregroundStyle(.secondary)
             case .loaded(let people):
-                let typed = filter.trimmingCharacters(in: .whitespaces)
-                let shown = people.filter { person in
-                    !excluded.contains(person.login)
-                        && (typed.isEmpty || person.login.localizedCaseInsensitiveContains(typed))
-                }
+                let offer = PersonFilter.offer(from: people, excluded: excluded, typed: filter)
                 FittingScroll(maxHeight: 260) {
-                    ForEach(shown, id: \.login) { person in
+                    ForEach(offer.listed, id: \.login) { person in
                         row(person.login, avatar: person.avatarUrl)
                     }
                     // The list holds the first 100 people; anyone else can be asked by login.
-                    if !typed.isEmpty, !shown.contains(where: { $0.login.caseInsensitiveCompare(typed) == .orderedSame }) {
-                        row(typed, avatar: nil)
-                    }
+                    if let typed = offer.typed { row(typed, avatar: nil) }
                 }
             }
         }
