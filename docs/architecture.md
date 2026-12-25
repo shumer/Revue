@@ -283,5 +283,12 @@ The repository secrets it needs: `DEVELOPER_ID_P12` (the certificate with its ke
 `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8` (the App Store Connect API key, base64), `NOTARY_KEY_ID` and
 `NOTARY_ISSUER_ID`.
 
-Dependencies, pinned exactly: Highlightr 2.3.0 (MIT) and MarkdownUI 2.4.1 (MIT, in maintenance mode: its
+Dependencies, pinned exactly: Highlightr (MIT; `shumer/Highlightr` at a fixed revision, see below) and MarkdownUI 2.4.1 (MIT, in maintenance mode: its
 author continues the work in Textual, which is the place to look if it ever stops building).
+
+Highlightr is taken from our fork, `shumer/Highlightr`, branch `stable-theme-rules`: release 2.3.0 with one
+fix. The original read a theme rule such as `.hljs-meta .hljs-string` as a rule for both classes and kept the
+rules in a dictionary, so the color of `.hljs-meta` (the `<?php` of PHP, a preprocessor line) depended on the
+order the dictionary was walked in, which changes from launch to launch. The fork reads the rules in the
+order of the file, one selector at a time. `SyntaxHighlighterTests` hold the colors. The fix is offered to
+`raspu/Highlightr`; when it is released there, the dependency goes back to the original.

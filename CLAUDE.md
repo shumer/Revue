@@ -30,7 +30,7 @@ reviews pull requests and reads code in it every day.
   in it, for the person who uses the app); the workflow adds how to install it. The app updates itself from these releases. The signing secrets are set by the
   owner only.
 - **Stack:** Swift 6 (strict concurrency), SwiftUI with AppKit where SwiftUI is too slow, Swift Package
-  Manager, Swift Testing. macOS 27 only. Two dependencies, pinned exactly: Highlightr (syntax highlighting) and MarkdownUI
+  Manager, Swift Testing. macOS 27 only. Two dependencies, pinned exactly: Highlightr (syntax highlighting, from our fork `shumer/Highlightr`) and MarkdownUI
   (rendered Markdown).
 - **No Xcode project.** Xcode 27 is installed and selected (since 2026-12-10) because MarkdownUI needs the
   macro plugins of its toolchain. Everything still builds, tests and signs through `scripts/`. Do not add
