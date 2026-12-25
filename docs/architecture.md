@@ -176,7 +176,8 @@ The diff is drawn in SwiftUI (`DiffView`, a lazy stack of rows), not in the AppK
 and the comment field sit between lines. `ChangedFilesView` (file list plus `DiffView`)
 serves both a pull request, with a `ReviewStore`, and a commit, without one and therefore read-only.
 Blame is drawn the same way (`BlameView`). `CodeLineHighlighter` colors such
-line-by-line code: it highlights the lines as one text and cuts the result back into lines.
+line-by-line code: it highlights the lines as one text, and `CodeColors.byLine` in the core (shared with the
+iPhone app) cuts the result back into lines.
 
 The detail side is one `NavigationStack` owned by `RootView`. `Route` names what can be pushed (a repository,
 a pull request, a commit, a check, a release); lists only emit `NavigationLink(value:)`. A form that made
@@ -250,8 +251,9 @@ the diff rows and the blame rows all take it from there.
 it. The gutter is deliberately not an `NSRulerView`: a ruler lives inside the scroll view's content insets
 and pushes the first columns of text under itself.
 
-Highlighting: `CodeLanguage` (core) maps a path to a highlight.js language. `SyntaxHighlighter` (app) is an
-actor around Highlightr; it returns plain color runs, which the view applies to the text storage. The text
+Highlighting: `CodeLanguage` (core) maps a path to a highlight.js language. `SyntaxHighlighter` is an
+actor around Highlightr; it returns plain color runs, which the view applies to the text storage. It lives
+with `CodeLineHighlighter` in the `CodeHighlight` library, which the iPhone app uses as well. The text
 shows immediately and the colors arrive when ready.
 
 ## Build

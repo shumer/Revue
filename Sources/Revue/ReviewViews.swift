@@ -1,4 +1,5 @@
 import AppKit
+import CodeHighlight
 import GitHubAPI
 import RevueCore
 import SwiftUI

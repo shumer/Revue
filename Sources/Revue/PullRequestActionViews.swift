@@ -2,24 +2,6 @@ import GitHubAPI
 import RevueCore
 import SwiftUI
 
-extension MergeMethod {
-    var title: LocalizedStringKey {
-        switch self {
-        case .merge: "Create a merge commit"
-        case .squash: "Squash and merge"
-        case .rebase: "Rebase and merge"
-        }
-    }
-
-    var explanation: LocalizedStringKey {
-        switch self {
-        case .merge: "All commits are kept and joined to the base branch with a merge commit."
-        case .squash: "All commits become one commit on the base branch."
-        case .rebase: "All commits are replayed onto the base branch, without a merge commit."
-        }
-    }
-}
-
 /// Merging, closing, reopening and deleting the branch: a card of its own under the checks, where the
 /// decision is made, with what GitHub says about merging right above the buttons.
 struct MergeCard: View {
@@ -86,11 +68,13 @@ struct MergeCard: View {
         }
     }
 
+    /// Why the button is off, or nil when it can be pressed.
+    private var obstacle: String? { MergeText.obstacle(isDraft: pullRequest.status == .draft, mergeable: pullRequest.mergeable) }
+
     /// Why the button is off, or what it does when it is on.
-    private var mergeHelp: LocalizedStringKey {
-        if pullRequest.status == .draft { return "A draft cannot be merged. Mark it ready for review first." }
-        if pullRequest.mergeable == false { return "The branch has conflicts with the base branch. Resolve them first." }
-        if standing == .blocked { return "GitHub will refuse unless you may bypass the branch rules." }
+    private var mergeHelp: String {
+        if let obstacle { return obstacle }
+        if standing == .blocked { return MergeText.bypassNote }
         return "Choose how to merge"
     }
 
@@ -101,7 +85,7 @@ struct MergeCard: View {
         // A draft is off whatever the rules say, so "anyway" would promise something it cannot do.
         Button(pullRequest.status == .draft ? MergeStanding.ready.mergeButtonTitle : standing.mergeButtonTitle, systemImage: "arrow.triangle.merge") { isMerging = true }
             .buttonStyle(ActionButtonStyle(tint: pullRequest.mergeableState == "clean" ? .added : nil, fillsWidth: fillsWidth))
-            .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
+            .disabled(obstacle != nil)
             .help(mergeHelp)
     }
 
@@ -140,30 +124,6 @@ struct MergeCard: View {
 }
 
 extension MergeStanding {
-    var title: LocalizedStringKey {
-        switch self {
-        case .checking: "Checking whether this can be merged"
-        case .conflicts: "This branch has conflicts"
-        case .ready: "Ready to merge"
-        case .blocked: "Merging is blocked"
-        case .behind: "The branch is behind"
-        case .unstable: "Checks are not green"
-        case .noConflicts: "No conflicts"
-        }
-    }
-
-    var detail: LocalizedStringKey {
-        switch self {
-        case .checking: "GitHub is still working it out. Reload in a moment."
-        case .conflicts: "Resolve them with the base branch before merging."
-        case .ready: "No conflicts with the base branch."
-        case .blocked: "A required review or check is missing. There are no conflicts."
-        case .behind: "No conflicts, but the base branch has moved on."
-        case .unstable: "No conflicts, but some checks are failing or still running."
-        case .noConflicts: "No conflicts with the base branch."
-        }
-    }
-
     var systemImage: String {
         switch self {
         case .checking: "hourglass"

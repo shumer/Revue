@@ -1,4 +1,5 @@
 import AppKit
+import CodeHighlight
 import RevueCore
 import SwiftUI
 
@@ -63,7 +64,10 @@ struct CodeTextView: NSViewRepresentable {
                 // The file or the appearance changed while the colors were being computed.
                 guard let runs, shownText == text, highlighted == highlight, storage.length == (text as NSString).length else { return }
                 storage.beginEditing()
-                for run in runs { storage.addAttribute(.foregroundColor, value: run.color, range: run.range) }
+                for run in runs {
+                    let color = NSColor(srgbRed: run.red, green: run.green, blue: run.blue, alpha: 1)
+                    storage.addAttribute(.foregroundColor, value: color, range: run.range)
+                }
                 storage.endEditing()
             }
         }

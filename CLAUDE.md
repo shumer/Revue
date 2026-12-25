@@ -60,6 +60,7 @@ launch.
 Sources/
   GitHubAPI/    the API client, models, endpoints, token inspection. Foundation only, no UI, no storage
   RevueCore/    accounts, Keychain, stores and view-independent state. No SwiftUI views
+  CodeHighlight/  Highlightr behind plain color runs, shared with the iPhone app. No views
   Revue/        the app: SwiftUI and AppKit views, syntax highlighting, nothing else
 Tests/
   TestSupport/      StubTransport, shared by the test targets
@@ -71,7 +72,7 @@ scripts/        build, test, signing, release, the icon drawing
 docs/           features.md (what the app does), architecture.md (how it is built)
 ```
 
-`GitHubAPI` and `RevueCore` are also library products built for iOS 18: the iPhone app (`shumer/Revue-ios`)
+`GitHubAPI`, `RevueCore` and `CodeHighlight` are also library products built for iOS 18: the iPhone app (`shumer/Revue-ios`)
 is built on them. What exists on a Mac only (starting a process, code signing, self-update, Review with
 Claude) stays inside `#if os(macOS)`.
 
