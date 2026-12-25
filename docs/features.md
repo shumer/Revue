@@ -319,7 +319,11 @@ Opened with "Details" from the checks of a pull request.
 - **Header**: the name, how it ended, the app that ran it, how long it took and when it started.
 - **A GitHub Actions job**: on the left the errors the job marked in its log, the annotations (a message
   with its file and line) and the steps, each with its result and duration; on the right the whole log,
-  without the timestamps, in the code font, with search. Of a log longer than about two million characters
+  without the timestamps and the terminal color codes, in the code font, with search. The log is folded
+  into the groups the runner made of it: a click on the heading of a group unfolds or folds it, and the
+  groups with an error start unfolded. Errors have a red tint and warnings a yellow one, a command starts
+  with "$". A log with an error opens on the first one, and a click on an error in the list on the left
+  leads to it in the log. Text is selected across lines as before. Of a log longer than about two million characters
   only the end is shown. GitHub keeps logs for a limited time; after that the steps are still there and the
   log says that it is gone.
 - **A check of another app**: the title and summary it reported, rendered as Markdown, and its annotations.

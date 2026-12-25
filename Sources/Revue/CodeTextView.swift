@@ -9,6 +9,13 @@ struct CodeTextView: NSViewRepresentable {
     /// The highlight.js language, or nil to show plain text.
     var language: String?
     var font: CodeFont
+    /// What each row of the text is, for a log: errors and warnings get a tint, headings can be clicked.
+    /// Empty for code.
+    var rowMarks: [JobLog.Mark] = []
+    /// The row to bring into view.
+    var focus: RowFocus?
+    /// Called with the row of a heading that was clicked.
+    var onHeadingClick: ((Int) -> Void)?
     @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> CodeContainerView {
@@ -19,22 +26,38 @@ struct CodeTextView: NSViewRepresentable {
         let textView = container.textView
         let coordinator = context.coordinator
         let dark = colorScheme == .dark
+        // Setting the font of the view resets the font of every row, a heading included.
+        var restyle = coordinator.rowMarks != rowMarks || coordinator.font != font
         if coordinator.font != font {
             coordinator.font = font
             textView.font = font.nsFont
             container.gutter.font = .monospacedDigitSystemFont(ofSize: font.size - 1, weight: .regular)
         }
+        textView.onHeadingClick = onHeadingClick
         if coordinator.shownText != text {
+            // A log whose group was folded is the same log: it stays where it was scrolled to.
+            let place = coordinator.shownText != nil && !rowMarks.isEmpty ? container.scrollView.contentView.bounds.origin : nil
             coordinator.shownText = text
             coordinator.highlighted = nil
             textView.string = text
             container.gutter.textDidChange()
-            container.scrollToStart()
+            if let place { container.scroll(to: place) } else { container.scrollToStart() }
+            restyle = true
         }
         let wanted = Coordinator.Highlight(language: language, dark: dark)
-        guard coordinator.highlighted != wanted else { return }
-        coordinator.highlighted = wanted
-        coordinator.highlight(text, in: textView, as: wanted)
+        if coordinator.highlighted != wanted {
+            coordinator.highlighted = wanted
+            coordinator.highlight(text, in: textView, as: wanted)
+            restyle = true
+        }
+        if restyle {
+            coordinator.rowMarks = rowMarks
+            textView.style(rows: rowMarks, font: font.nsFont)
+        }
+        if let focus, coordinator.focus != focus {
+            coordinator.focus = focus
+            container.scroll(toRow: focus.row)
+        }
     }
 
     /// Take the offered size. Otherwise a long line makes the view wider than its pane and clips both edges.
@@ -54,6 +77,8 @@ struct CodeTextView: NSViewRepresentable {
         var shownText: String?
         var highlighted: Highlight?
         var font: CodeFont?
+        var rowMarks: [JobLog.Mark] = []
+        var focus: RowFocus?
 
         func highlight(_ text: String, in textView: NSTextView, as highlight: Highlight) {
             guard let storage = textView.textStorage else { return }
@@ -77,7 +102,7 @@ struct CodeTextView: NSViewRepresentable {
 /// The text view with its line number gutter beside it. The gutter is a sibling view, not an NSRulerView:
 /// a ruler lives inside the scroll view's content insets and shifts the text under itself.
 final class CodeContainerView: NSView {
-    let textView = NSTextView(usingTextLayoutManager: false)
+    let textView = CodeTextArea(usingTextLayoutManager: false)
     let scrollView = NSScrollView()
     let gutter: LineNumberGutter
 
@@ -136,8 +161,117 @@ final class CodeContainerView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    func scroll(to point: NSPoint) {
+        needsLayout = true
+        scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(NSRect(origin: point, size: scrollView.contentView.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// Puts a row a little below the top edge, so that what led to it is in view too.
+    func scroll(toRow row: Int) {
+        guard let rect = textView.rect(ofRow: row) else { return }
+        scroll(to: NSPoint(x: 0, y: rect.minY - rect.height * 4))
+    }
+
     @objc private func viewDidScroll() {
         gutter.needsDisplay = true
+    }
+}
+
+/// The text view of the code, which also knows the rows of a log: it tints the lines the runner marked and
+/// takes a click on the heading of a group.
+final class CodeTextArea: NSTextView {
+    var onHeadingClick: ((Int) -> Void)?
+    private var marks: [JobLog.Mark] = []
+    /// UTF-16 offsets where each row starts.
+    private var rowStarts: [Int] = []
+
+    func style(rows marks: [JobLog.Mark], font: NSFont) {
+        self.marks = marks
+        rowStarts = []
+        needsDisplay = true
+        guard !marks.isEmpty, let storage = textStorage else { return }
+        let string = storage.string as NSString
+        var index = 0
+        while index < string.length, rowStarts.count < marks.count {
+            rowStarts.append(index)
+            index = NSMaxRange(string.lineRange(for: NSRange(location: index, length: 0)))
+        }
+        storage.beginEditing()
+        for (row, mark) in marks.enumerated() where row < rowStarts.count {
+            let range = string.lineRange(for: NSRange(location: rowStarts[row], length: 0))
+            switch mark {
+            case .group:
+                storage.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: font.pointSize, weight: .semibold), range: range)
+            case .debug:
+                storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+            case .notice:
+                storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: range)
+            case .plain, .error, .warning, .command:
+                break
+            }
+        }
+        storage.endEditing()
+    }
+
+    /// Where a row is drawn, in the coordinates of the view. Nil for a row the text does not have.
+    func rect(ofRow row: Int) -> NSRect? {
+        guard rowStarts.indices.contains(row), let layoutManager, let textContainer else { return nil }
+        layoutManager.ensureLayout(for: textContainer)
+        let glyph = layoutManager.glyphIndexForCharacter(at: rowStarts[row])
+        return layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: textContainerOrigin.y)
+    }
+
+    private func row(at point: NSPoint) -> Int? {
+        guard !rowStarts.isEmpty, let layoutManager, let textContainer else { return nil }
+        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        var fraction: CGFloat = 0
+        let glyph = layoutManager.glyphIndex(for: inContainer, in: textContainer, fractionOfDistanceThroughGlyph: &fraction)
+        guard layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).contains(NSPoint(x: 1, y: inContainer.y)) else { return nil }
+        return row(ofCharacter: layoutManager.characterIndexForGlyph(at: glyph))
+    }
+
+    /// The last row that starts at or before the character.
+    private func row(ofCharacter character: Int) -> Int {
+        var low = 0, high = rowStarts.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if rowStarts[middle] <= character { low = middle } else { high = middle - 1 }
+        }
+        return low
+    }
+
+    /// A click on a heading folds its group and starts no selection; anywhere else text is selected as usual.
+    override func mouseDown(with event: NSEvent) {
+        if let row = row(at: convert(event.locationInWindow, from: nil)), marks.indices.contains(row), marks[row] == .group {
+            onHeadingClick?(row)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    /// The tint runs the whole width of the view, not only under the characters.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard !rowStarts.isEmpty, let layoutManager, let textContainer else { return }
+        let inContainer = rect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: inContainer, in: textContainer)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var row = row(ofCharacter: characters.location)
+        while row < rowStarts.count, rowStarts[row] <= NSMaxRange(characters) {
+            defer { row += 1 }
+            let tint: NSColor
+            switch marks[row] {
+            case .error: tint = .systemRed.withAlphaComponent(0.16)
+            case .warning: tint = .systemYellow.withAlphaComponent(0.2)
+            case .group: tint = .labelColor.withAlphaComponent(0.05)
+            default: continue
+            }
+            guard rowStarts[row] < (string as NSString).length else { continue }
+            let fragment = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: rowStarts[row]), effectiveRange: nil)
+            tint.setFill()
+            NSRect(x: bounds.minX, y: fragment.minY + textContainerOrigin.y, width: bounds.width, height: fragment.height).fill(using: .sourceOver)
+        }
     }
 }
 

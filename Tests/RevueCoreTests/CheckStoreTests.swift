@@ -118,6 +118,57 @@ struct CheckStoreTests {
         #expect(store.log.value?.text == "Building\n##[error]It broke" && store.errors == ["It broke"])
     }
 
+    @Test func theShownLogFoldsGroupsAndPrefixesHeadingsAndCommands() {
+        let lines = JobLog.parse("start\n##[group]Set up\na\n##[endgroup]\n##[command]git fetch\n##[group]Run tests\n##[error]It broke\n##[endgroup]")
+        let folded = JobLog.shown(lines, open: [])
+        #expect(folded.text == "start\n\u{25B8} Set up\n$ git fetch\n\u{25B8} Run tests")
+        #expect(folded.rows == [0, 1, 3, 4])
+        #expect(folded.marks == [.plain, .group, .command, .group])
+        let open = JobLog.shown(lines, open: [4])
+        #expect(open.text == "start\n\u{25B8} Set up\n$ git fetch\n\u{25BE} Run tests\nIt broke")
+        #expect(open.marks.last == .error && open.rows.last == 5)
+        #expect(JobLog.shown([], open: []) == .empty)
+    }
+
+    @Test func theLogOpensOnItsFirstErrorAndGroupsFoldByHand() async {
+        let log = "##[group]Set up\nready\n##[endgroup]\n##[group]Run tests\nrunning\n##[error]It broke\n##[endgroup]\n##[group]Lint\n##[error]Bad style\n##[endgroup]\ndone"
+        let transport = StubTransport(replies: [
+            "/repos/octo/revue/check-runs/5": .init(body: run),
+            "/repos/octo/revue/check-runs/5/annotations": .init(body: "[]"),
+            "/repos/octo/revue/actions/jobs/5": .init(body: job),
+            "/repos/octo/revue/actions/jobs/5/logs": .init(body: log)
+        ])
+        let store = CheckStore(ref: CheckRef(repository: "octo/revue", id: 5, isActionsJob: true), client: GitHubClient(token: "t", transport: transport))
+        await store.load()
+
+        // Only the groups with a failure start unfolded, and the first error is brought into view.
+        #expect(store.openGroups == [2, 5])
+        #expect(store.shownLog.text == "\u{25B8} Set up\n\u{25BE} Run tests\nrunning\nIt broke\n\u{25BE} Lint\nBad style\ndone")
+        #expect(store.logFocus == RowFocus(row: 3, serial: 1))
+
+        // A row that is not a heading folds nothing; a heading folds and unfolds its group.
+        store.toggleGroup(atRow: 2)
+        store.toggleGroup(atRow: 99)
+        #expect(store.openGroups == [2, 5])
+        store.toggleGroup(atRow: 1)
+        #expect(store.openGroups == [5])
+        #expect(store.shownLog.text == "\u{25B8} Set up\n\u{25B8} Run tests\n\u{25BE} Lint\nBad style\ndone")
+        store.toggleGroup(atRow: 0)
+        #expect(store.shownLog.text.hasPrefix("\u{25BE} Set up\nready\n"))
+
+        // An error picked from the list unfolds its group and is brought into view; an unknown one does nothing.
+        store.reveal(error: "It broke")
+        #expect(store.openGroups == [0, 2, 5])
+        #expect(store.logFocus == RowFocus(row: 4, serial: 2))
+        store.reveal(error: "Not in the log")
+        #expect(store.logFocus?.serial == 2)
+
+        // The same log again keeps what was folded by hand.
+        store.toggleGroup(atRow: 0)
+        await store.loadLog()
+        #expect(store.openGroups == [2, 5] && store.logFocus?.serial == 2)
+    }
+
     @Test func anExpiredLogLeavesTheStepsAndAnotherAppAsksForNoJob() async {
         let transport = StubTransport(replies: [
             "/repos/octo/revue/check-runs/5": .init(body: run),

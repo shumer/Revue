@@ -101,14 +101,20 @@ struct CheckView: View {
             if !store.errors.isEmpty {
                 Section("Errors") {
                     ForEach(store.errors, id: \.self) { error in
-                        // Only the icon is red: a paragraph of red text is hard to read.
-                        Label {
-                            Text(error).lineLimit(6).textSelection(.enabled)
-                        } icon: {
-                            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                        // Only the icon is red: a paragraph of red text is hard to read. The text can be
+                        // selected in the log, where a click on the error leads.
+                        Button {
+                            store.reveal(error: error)
+                        } label: {
+                            Label {
+                                Text(error).lineLimit(6).multilineTextAlignment(.leading)
+                            } icon: {
+                                Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                            }
                         }
+                        .buttonStyle(.plain)
                         .font(.callout)
-                        .help(error)
+                        .help("Show this error in the log")
                     }
                 }
             }
@@ -191,7 +197,10 @@ struct CheckView: View {
                 if log.text.isEmpty {
                     ContentUnavailableView("The log is empty", systemImage: "doc.text")
                 } else {
-                    CodeTextView(text: log.text, language: nil, font: settings.codeFont)
+                    CodeTextView(text: store.shownLog.text, language: nil, font: settings.codeFont,
+                                 rowMarks: store.shownLog.marks, focus: store.logFocus) { row in
+                        store.toggleGroup(atRow: row)
+                    }
                 }
             }
         }

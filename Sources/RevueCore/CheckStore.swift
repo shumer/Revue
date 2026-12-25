@@ -114,6 +114,31 @@ public enum JobLog {
         lines.firstIndex { $0.mark == .error && $0.text.trimmingCharacters(in: .whitespaces) == error }
     }
 
+    /// The log as a text view shows it: the lines on screen as one text, and what each row of it is.
+    public struct Shown: Equatable, Sendable {
+        public let text: String
+        /// For each row of `text`, the index of its line in the parsed log.
+        public let rows: [Int]
+        /// For each row of `text`, what the line is.
+        public let marks: [Mark]
+
+        public static let empty = Shown(text: "", rows: [], marks: [])
+    }
+
+    /// A heading starts with an arrow that says whether its group is unfolded, a command with "$ ".
+    public static func shown(_ lines: [Line], open: Set<Int>) -> Shown {
+        let rows = visible(lines, open: open)
+        let text = rows.map { index -> String in
+            let line = lines[index]
+            switch line.mark {
+            case .group: return (open.contains(index) ? "\u{25BE} " : "\u{25B8} ") + line.text
+            case .command: return "$ " + line.text
+            default: return line.text
+            }
+        }.joined(separator: "\n")
+        return Shown(text: text, rows: rows, marks: rows.map { lines[$0].mark })
+    }
+
     private static let groupMarker = "##[group]"
     private static let endGroupMarker = "##[endgroup]"
     private static let errorMarker = "##[error]"
@@ -142,6 +167,13 @@ public enum JobLog {
     }
 }
 
+/// A row of a text a screen is asked to bring into view. `serial` grows with every request, so asking for
+/// the same row twice scrolls twice.
+public struct RowFocus: Equatable, Sendable {
+    public let row: Int
+    public let serial: Int
+}
+
 /// Everything the check screen shows. Each part loads and fails on its own: a job whose log
 /// expired still has its steps, and a check of another app has only what it reported.
 @MainActor
@@ -156,6 +188,13 @@ public final class CheckStore {
     public private(set) var log: Loadable<JobLog.Text> = .idle
     /// The lines the job marked as errors, taken from the log.
     public private(set) var errors: [String] = []
+    /// The log by lines, the groups of it that are unfolded and the text that makes on screen.
+    public private(set) var lines: [JobLog.Line] = []
+    public private(set) var openGroups: Set<Int> = []
+    public private(set) var shownLog = JobLog.Shown.empty
+    /// The row of the shown log to bring into view: the first error when the log arrives, then whatever
+    /// error was picked from the list.
+    public private(set) var logFocus: RowFocus?
     /// True when the job was started again and its new attempt could not be found yet.
     public private(set) var restartedElsewhere = false
     public let sender = ChangeSender()
@@ -221,10 +260,42 @@ public final class CheckStore {
         do {
             let cleaned = JobLog.clean(try await client.actionsJobLog(ref))
             errors = JobLog.errors(in: cleaned.text)
+            let parsed = JobLog.parse(cleaned.text)
+            // A refresh that brings the same log leaves what was folded and unfolded by hand alone.
+            if parsed != lines {
+                lines = parsed
+                show(open: JobLog.openAtStart(parsed))
+                if let first = JobLog.firstError(in: parsed) { focus(onLine: first) }
+            }
             log = .loaded(cleaned)
         } catch {
             log = .failed(error)
         }
+    }
+
+    // MARK: The log on screen
+
+    /// Folds or unfolds the group whose heading stands on this row of the shown log. Any other row does nothing.
+    public func toggleGroup(atRow row: Int) {
+        guard shownLog.rows.indices.contains(row), shownLog.marks[row] == .group else { return }
+        show(open: openGroups.symmetricDifference([shownLog.rows[row]]))
+    }
+
+    /// Brings one of `errors` into view, unfolding its group. Does nothing when the log no longer holds it.
+    public func reveal(error: String) {
+        guard let line = JobLog.line(of: error, in: lines) else { return }
+        if let group = lines[line].group, !openGroups.contains(group) { show(open: openGroups.union([group])) }
+        focus(onLine: line)
+    }
+
+    private func show(open: Set<Int>) {
+        openGroups = open
+        shownLog = JobLog.shown(lines, open: open)
+    }
+
+    private func focus(onLine line: Int) {
+        guard let row = shownLog.rows.firstIndex(of: line) else { return }
+        logFocus = RowFocus(row: row, serial: (logFocus?.serial ?? 0) + 1)
     }
 
     // MARK: Actions
@@ -245,6 +316,9 @@ public final class CheckStore {
         steps = .idle
         log = .idle
         errors = []
+        lines = []
+        show(open: [])
+        logFocus = nil
         await load()
     }
 

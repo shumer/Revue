@@ -50,7 +50,9 @@ Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search
 `/annotations`, `repos/{repo}/actions/jobs/{id}` (the steps; a job and its check run share the id) and
 `repos/{repo}/actions/jobs/{id}/logs` (plain text behind a redirect, which `JobLog` in core strips of
 timestamps and the terminal color codes, searches for the lines marked as errors, and `parse` turns it
-into lines with their mark and the group of the runner they fold with, for a screen that draws the log by lines),
+into lines with their mark and the group of the runner they fold with; `CheckStore` keeps which groups are
+unfolded and `JobLog.shown` makes the text of the lines on screen, which the Mac hands to `CodeTextView`
+with the mark of every row, so the tints and the click on a heading are drawn by the same text view),
 `repos/{repo}/actions/runs/{id}/jobs?filter=latest` (to find the new attempt of a job that was started again),
 `repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 
