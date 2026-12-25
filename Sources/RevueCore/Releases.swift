@@ -30,6 +30,24 @@ public enum ReleaseRules {
     }
 }
 
+/// What the release screens say, the same in every app.
+public enum ReleaseText {
+    /// What publishing does beyond the app, said before every publication.
+    public static let publishing = "Everyone who watches the repository is notified, and workflows that run on a release start. A tag that does not exist yet is created."
+
+    /// What deleting a release takes away, said before it is deleted.
+    public static func deleting(tag: String) -> String {
+        "The release and its files are removed from GitHub and cannot be brought back. The tag \(tag) stays."
+    }
+}
+
+extension Release {
+    /// The name, or the tag for a release that has none.
+    public var title: String {
+        if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { name } else { tagName }
+    }
+}
+
 extension PagedStore where Query == String, Item == Release {
     /// The releases of the repository named by the query.
     public convenience init(releasesOf repository: String, client: GitHubClient) {
@@ -91,6 +109,23 @@ public final class ReleaseFormStore {
     }
 
     public var problem: String? { ReleaseRules.problem(tag: tag) }
+
+    /// True when saving makes public something that is not public yet.
+    public var publishes: Bool { !isDraft && editing?.draft != false }
+
+    /// What the button that saves is called: it names what saving does.
+    public var saveTitle: String {
+        if publishes { return "Publish release" }
+        if editing == nil { return "Save draft" }
+        return isDraft ? "Save draft" : "Save changes"
+    }
+
+    /// What happens to the tag, which is the part of the form that is easy to get wrong. Nil until the
+    /// tags are known, and for a release that already has its tag.
+    public var tagNote: String? {
+        guard editing == nil, problem == nil, tags.value != nil else { return nil }
+        return isNewTag ? "New tag, made from \(target) when the release is published." : "Existing tag."
+    }
 
     public func loadTags() async {
         guard tags.value == nil, !tags.isLoading else { return }

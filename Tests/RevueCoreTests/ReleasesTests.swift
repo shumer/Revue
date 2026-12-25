@@ -28,6 +28,37 @@ import Testing
         return try decoder.decode(Release.self, from: Data(text.utf8))
     }
 
+    @Test func aReleaseIsCalledByItsNameOrByItsTag() throws {
+        #expect(try decoded(json()).title == "One")
+        let unnamed = Release(tagName: "v2", htmlUrl: repository.htmlUrl, assets: [], name: "  ")
+        #expect(unnamed.title == "v2")
+        #expect(ReleaseText.deleting(tag: "v2").contains("The tag v2 stays"))
+    }
+
+    @Test func theSaveButtonNamesWhatSavingDoes() throws {
+        let client = GitHubClient(token: "t", transport: StubTransport(replies: [:]))
+        let new = ReleaseFormStore(repository: repository, branches: ["main"], client: client)
+        // A new release starts as one that is published at once.
+        #expect(new.publishes == !new.isDraft)
+        new.isDraft = true
+        #expect(!new.publishes)
+        #expect(new.saveTitle == "Save draft")
+        new.isDraft = false
+        #expect(new.publishes)
+        #expect(new.saveTitle == "Publish release")
+        // The tags are not known yet, so nothing is said about the tag.
+        #expect(new.tagNote == nil)
+
+        let published = ReleaseFormStore(repository: repository, branches: ["main"], editing: try decoded(json()), client: client)
+        #expect(!published.publishes)
+        #expect(published.saveTitle == "Save changes")
+        #expect(published.tagNote == nil)
+        let draft = ReleaseFormStore(repository: repository, branches: ["main"], editing: try decoded(json(draft: true)), client: client)
+        #expect(draft.saveTitle == "Save draft")
+        draft.isDraft = false
+        #expect(draft.publishes)
+    }
+
     @Test func aTagIsNeededAndCannotHoldSpaces() {
         #expect(ReleaseRules.problem(tag: "") != nil)
         #expect(ReleaseRules.problem(tag: "   ") != nil)

@@ -28,7 +28,10 @@ public struct DiffLine: Equatable, Identifiable, Sendable {
     public let text: String
 
     /// How many characters of `text` are indentation. A wrapped line continues under its code, not under this.
-    public var indentation: Int {
+    public var indentation: Int { Self.indentation(of: text) }
+
+    /// The same for a line of code that is not part of a diff: a file, a blame.
+    public static func indentation(of text: String) -> Int {
         text.prefix { $0 == " " || $0 == "\t" }.count
     }
 

@@ -90,13 +90,6 @@ struct ReleasesView: View {
     }
 }
 
-extension Release {
-    /// The name, or the tag for a release that has none.
-    var title: String {
-        if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { name } else { tagName }
-    }
-}
-
 /// What kind of release it is: the latest, a pre-release, a draft. A plain published release has no badge.
 struct ReleaseBadges: View {
     let release: Release
@@ -187,7 +180,7 @@ struct ReleaseView: View {
                 }
             }
         } message: {
-            Text("The release and its files are removed from GitHub and cannot be brought back. The tag \(release.tagName) stays.")
+            Text(ReleaseText.deleting(tag: release.tagName))
         }
     }
 
@@ -296,11 +289,6 @@ struct ReleaseView: View {
     }
 }
 
-enum ReleaseText {
-    /// What publishing does beyond this app, said before every publication.
-    static var publishing: LocalizedStringKey { "Everyone who watches the repository is notified, and workflows that run on a release start. A tag that does not exist yet is created." }
-}
-
 /// The form of a new release, or of a change to one.
 struct ReleaseSheet: View {
     @ViewState private var form: ReleaseFormStore
@@ -312,15 +300,6 @@ struct ReleaseSheet: View {
     init(repository: Repository, branches: [String], editing: Release?, client: GitHubClient, onSaved: @escaping (Release) async -> Void) {
         _form = ViewState(initialValue: ReleaseFormStore(repository: repository, branches: branches, editing: editing, client: client))
         self.onSaved = onSaved
-    }
-
-    /// True when saving makes public something that is not public yet.
-    private var publishes: Bool { !form.isDraft && form.editing?.draft != false }
-
-    private var saveTitle: LocalizedStringKey {
-        if publishes { return "Publish release" }
-        if form.editing == nil { return "Save draft" }
-        return form.isDraft ? "Save draft" : "Save changes"
     }
 
     var body: some View {
@@ -396,8 +375,8 @@ struct ReleaseSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(saveTitle) {
-                    if publishes { isConfirmingPublish = true } else { save() }
+                Button(form.saveTitle) {
+                    if form.publishes { isConfirmingPublish = true } else { save() }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
@@ -417,8 +396,8 @@ struct ReleaseSheet: View {
     /// Says what happens to the tag, which is the part of the form that is easy to get wrong.
     @ViewBuilder
     private var tagNote: some View {
-        if form.editing == nil, form.problem == nil, form.tags.value != nil {
-            Text(form.isNewTag ? "New tag, made from \(form.target) when the release is published." : "Existing tag.")
+        if let note = form.tagNote {
+            Text(note)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

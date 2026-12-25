@@ -51,6 +51,8 @@ struct ReviewTests {
 
     @Test func parsesNumbersOnBothSidesAndSkipsNoNewlineMarker() {
         #expect(DiffParser.parse("@@ -1 +1,3 @@\n+    a b\n+\t\t c\n+x").map(\.indentation) == [0, 4, 3, 0])
+        #expect(DiffLine.indentation(of: "  \tx y") == 3)
+        #expect(DiffLine.indentation(of: "") == 0)
         let lines = DiffParser.parse("@@ -10,3 +10,4 @@ func a()\n keep\n-old\n+new\n+more\n last\n\\ No newline at end of file\n@@ -40 +41,2 @@\n-x\n+y\n+")
         #expect(lines.map(\.kind) == [.hunk, .context, .deletion, .addition, .addition, .context, .hunk, .deletion, .addition, .addition])
         #expect(lines.map(\.oldNumber) == [nil, 10, 11, nil, nil, 12, nil, 40, nil, nil])
