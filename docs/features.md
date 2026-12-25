@@ -178,7 +178,7 @@ Opens from any pull request list and takes the whole right side, with Back to re
   stays in the field. Editing and deleting a comment are not built.
 - **Mentions**: typing "@" in a comment field (the conversation, a comment on a line, a reply) lists the
   people it can name right under the "@", and the page scrolls so the whole list is in view: the author, the reviewers and everyone who wrote in the conversation
-  first, then the first 100 people of the repository. Typing narrows the list by login. Up and Down choose,
+  first, then the first 100 people of the repository, without the account that is writing. Typing narrows the list by login. Up and Down choose,
   Return, Tab or a click puts the login in, Escape closes the list. Any other login can still be typed by
   hand.
 - **Wide window**: when the pull request has about 1220 points of width, a side column of 300 points stands
@@ -263,7 +263,8 @@ are under the header. Every button names what it does, and GitHub's reason is sh
 - **Merge...** (open pull requests): choose among the methods the repository allows (merge commit, squash,
   rebase) and confirm with a button that names the method. The merge is sent for the commit that is on
   screen; if the branch moved since, GitHub refuses and the pull request has to be reloaded. Disabled for
-  drafts and when GitHub reports conflicts. The button is filled only when GitHub reports the pull
+  drafts and when GitHub reports conflicts. When rules block the merge (a required review or check is
+  missing) and the pull request is not a draft, the button reads **Merge anyway...**: GitHub refuses unless the account may bypass the rules. The button is filled only when GitHub reports the pull
   request as ready to merge. The commit message is GitHub's default.
 - **Close pull request**, with a confirmation, and **Reopen pull request** for a closed one.
 - **Convert to draft** on an open pull request and **Ready for review** on a draft.

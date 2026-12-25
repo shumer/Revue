@@ -147,7 +147,7 @@ struct RootView: View {
             case .repository(let repository):
                 RepositoryView(repository: repository, client: client, repositoryList: repositoryList)
             case .pullRequest(let ref):
-                PullRequestView(ref: ref, client: client)
+                PullRequestView(ref: ref, viewer: store.selected?.login, client: client)
             case .commit(let ref):
                 CommitView(ref: ref, client: client)
             case .check(let ref):

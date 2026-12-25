@@ -348,6 +348,26 @@ struct PullRequestStoreTests {
         #expect(MergeStanding(mergeable: true, state: nil) == .noConflicts)
     }
 
+    @Test func theMergeButtonSaysWhenRulesBlockTheMerge() {
+        #expect(MergeStanding.blocked.mergeButtonTitle == "Merge anyway...")
+        for standing in [MergeStanding.checking, .conflicts, .ready, .behind, .unstable, .noConflicts] {
+            #expect(standing.mergeButtonTitle == "Merge...")
+        }
+    }
+
+    @Test func theOneWhoWritesIsNotOfferedAsAMention() async {
+        let transport = StubTransport(replies: ["/repos/octo/revue/pulls/7": .init(body: pullJSON)])
+        // The author is the one looking; logins are compared without their case.
+        let mine = PullRequestStore(ref: ref, viewer: "Octo", client: GitHubClient(token: "t", transport: transport))
+        await mine.load()
+        #expect(!mine.mentionPeople.contains { $0.login == "octo" })
+
+        // Without a known account nobody is left out.
+        let anyone = PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        await anyone.load()
+        #expect(anyone.mentionPeople.first?.login == "octo")
+    }
+
     @Test func aDescriptionLosesOnlyAHeadingThatRepeatsTheTitle() {
         let title = "IR-7 - Add pager"
         #expect(PullRequestBody.withoutRepeatedTitle("# IR-7 - Add pager\n\n## Summary\nText", title: title) == "## Summary\nText")

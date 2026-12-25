@@ -37,7 +37,7 @@ struct MergeCard: View {
         VStack(alignment: .leading, spacing: 10) {
             switch pullRequest.status {
             case .open, .draft:
-                standing
+                standingLines
                 if isPlain {
                     // The one thing this section is for takes the whole width; what else can be done sits under it.
                     mergeButton(fillsWidth: true)
@@ -90,12 +90,16 @@ struct MergeCard: View {
     private var mergeHelp: LocalizedStringKey {
         if pullRequest.status == .draft { return "A draft cannot be merged. Mark it ready for review first." }
         if pullRequest.mergeable == false { return "The branch has conflicts with the base branch. Resolve them first." }
+        if standing == .blocked { return "GitHub will refuse unless you may bypass the branch rules." }
         return "Choose how to merge"
     }
 
+    private var standing: MergeStanding { MergeStanding(mergeable: pullRequest.mergeable, state: pullRequest.mergeableState) }
+
     /// Filled only when GitHub would take the merge; in a review queue it mostly would not.
     private func mergeButton(fillsWidth: Bool) -> some View {
-        Button("Merge...", systemImage: "arrow.triangle.merge") { isMerging = true }
+        // A draft is off whatever the rules say, so "anyway" would promise something it cannot do.
+        Button(pullRequest.status == .draft ? MergeStanding.ready.mergeButtonTitle : standing.mergeButtonTitle, systemImage: "arrow.triangle.merge") { isMerging = true }
             .buttonStyle(ActionButtonStyle(tint: pullRequest.mergeableState == "clean" ? .added : nil, fillsWidth: fillsWidth))
             .disabled(pullRequest.mergeable == false || pullRequest.status == .draft)
             .help(mergeHelp)
@@ -123,9 +127,8 @@ struct MergeCard: View {
     }
 
     /// What GitHub says about merging: the verdict in a few words, and the reason under it.
-    private var standing: some View {
-        let standing = MergeStanding(mergeable: pullRequest.mergeable, state: pullRequest.mergeableState)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+    private var standingLines: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: standing.systemImage).foregroundStyle(standing.tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(standing.title).fontWeight(.medium)

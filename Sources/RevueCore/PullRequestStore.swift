@@ -61,6 +61,10 @@ public enum MergeStanding: Equatable, Sendable {
     /// Mergeable, in a state this app has no words for.
     case noConflicts
 
+    /// What the merge button says. When rules block the merge it still works for someone who may bypass
+    /// them, and this app cannot tell who may, so the button stays and says what pressing it means.
+    public var mergeButtonTitle: String { self == .blocked ? "Merge anyway..." : "Merge..." }
+
     /// `mergeable` and `mergeable_state` of a pull request as GitHub sends them.
     public init(mergeable: Bool?, state: String?) {
         switch (mergeable, state) {
@@ -312,8 +316,12 @@ public final class PullRequestStore {
     /// What the conversation was last built from, kept to build it again when the threads are known.
     @ObservationIgnored private var conversation: (comments: [IssueComment], reviews: [Review], commits: [CommitSummary], events: [TimelineEvent])?
 
-    public init(ref: PullRequestRef, client: GitHubClient) {
+    /// The login of the account that is looking, left out of the people a comment can mention.
+    private let viewer: String?
+
+    public init(ref: PullRequestRef, viewer: String? = nil, client: GitHubClient) {
         self.ref = ref
+        self.viewer = viewer
         self.client = client
     }
 
@@ -427,7 +435,7 @@ public final class PullRequestStore {
         for case .entry(let entry) in timeline.value ?? [] {
             if let author = entry.author { inPullRequest.append(author) }
         }
-        return Mention.people(inPullRequest: inPullRequest, inRepository: reviewerCandidates.value ?? [], except: nil)
+        return Mention.people(inPullRequest: inPullRequest, inRepository: reviewerCandidates.value ?? [], except: viewer)
     }
 
     /// Who approved and who asked for changes, from the loaded conversation.

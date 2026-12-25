@@ -249,8 +249,8 @@ struct PullRequestView: View {
     /// An item or a thread of the conversation to bring into view; cleared once it is.
     @ViewState private var scrollTarget: String?
 
-    init(ref: PullRequestRef, client: GitHubClient) {
-        _store = ViewState(initialValue: PullRequestStore(ref: ref, client: client))
+    init(ref: PullRequestRef, viewer: String?, client: GitHubClient) {
+        _store = ViewState(initialValue: PullRequestStore(ref: ref, viewer: viewer, client: client))
         _review = ViewState(initialValue: ReviewStore(ref: ref, client: client))
     }
 
