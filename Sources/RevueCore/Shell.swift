@@ -1,3 +1,5 @@
+// An iPhone app cannot start a process.
+#if os(macOS)
 import Foundation
 import Synchronization
 
@@ -58,3 +60,4 @@ public enum Shell {
         }
     }
 }
+#endif

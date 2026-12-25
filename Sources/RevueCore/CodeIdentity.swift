@@ -1,3 +1,5 @@
+// The code signing calls exist on the Mac only.
+#if os(macOS)
 import Foundation
 import Security
 
@@ -42,3 +44,4 @@ public enum CodeIdentity {
         return .adHoc
     }
 }
+#endif

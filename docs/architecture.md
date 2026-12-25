@@ -196,7 +196,7 @@ that review with the same `ThreadView` the diff uses. `PullRequestStore` is told
 thread (`reviewsWithThreads`) and builds the conversation again from what it already loaded, because a
 review without a summary is in it only then.
 
-`Loadable` is the shared idle, loading, loaded, failed state. `ErrorText` (in the app) is the one place that
+`Loadable` is the shared idle, loading, loaded, failed state. `ErrorText` (in the core, shared with the iPhone app) is the one place that
 turns an error into text for the user.
 
 ## Storage

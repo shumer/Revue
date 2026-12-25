@@ -71,6 +71,10 @@ scripts/        build, test, signing, release, the icon drawing
 docs/           features.md (what the app does), architecture.md (how it is built)
 ```
 
+`GitHubAPI` and `RevueCore` are also library products built for iOS 18: the iPhone app (`shumer/Revue-ios`)
+is built on them. What exists on a Mac only (starting a process, code signing, self-update, Review with
+Claude) stays inside `#if os(macOS)`.
+
 A module only imports the ones above it in this list. A view never builds a request and never touches the
 Keychain; it asks a store, the store asks `GitHubClient`.
 

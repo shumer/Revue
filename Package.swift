@@ -3,8 +3,13 @@ import PackageDescription
 
 let package = Package(
     name: "Revue",
-    platforms: [.macOS("27.0")],
-    products: [.executable(name: "Revue", targets: ["Revue"])],
+    platforms: [.macOS("27.0"), .iOS("18.0")],
+    products: [
+        .executable(name: "Revue", targets: ["Revue"]),
+        // The iPhone app (shumer/Revue-ios) is built on these two.
+        .library(name: "GitHubAPI", targets: ["GitHubAPI"]),
+        .library(name: "RevueCore", targets: ["RevueCore"])
+    ],
     dependencies: [
         .package(url: "https://github.com/raspu/Highlightr", exact: "2.3.0"),
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", exact: "2.4.1")

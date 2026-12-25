@@ -1,3 +1,5 @@
+// Only the Mac app updates itself; an iPhone app is updated by the system.
+#if os(macOS)
 import Foundation
 import GitHubAPI
 
@@ -212,3 +214,4 @@ public final class UpdateStore {
         }
     }
 }
+#endif

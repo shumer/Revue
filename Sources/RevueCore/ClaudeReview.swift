@@ -1,3 +1,5 @@
+// Review with Claude runs git in a local clone, which only a Mac has.
+#if os(macOS)
 import Foundation
 import GitHubAPI
 import Observation
@@ -202,3 +204,4 @@ public final class ClaudeReviewStore {
         return result.output
     }
 }
+#endif

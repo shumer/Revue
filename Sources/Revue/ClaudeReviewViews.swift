@@ -64,9 +64,14 @@ struct ClaudeReviewButton: View {
     }
 }
 
-enum ClaudeAppError: Error {
+enum ClaudeAppError: LocalizedError {
     /// Nothing on this Mac answers a "claude://" link.
     case notOpened
+
+    /// Read by `ErrorText`, which lives in the core and cannot know an error of the app.
+    var errorDescription: String? {
+        "The Claude app did not open. Install it, or start it once so that it registers its links."
+    }
 }
 
 /// The clones "Review with Claude" knows, in the settings.
