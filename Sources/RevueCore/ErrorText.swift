@@ -61,6 +61,10 @@ public enum ErrorText {
         #endif
         case let error as KeychainError:
             "Keychain refused the operation (code \(error.status))."
+        case is DecodingError:
+            // Without the details of the error: they quote what was received, which is not for the screen.
+            "Revue could not read what it received: the data is not in the form it expects. "
+                + "Try again. If it keeps happening, update Revue."
         default:
             error.localizedDescription
         }

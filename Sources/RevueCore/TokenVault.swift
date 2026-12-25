@@ -13,14 +13,40 @@ public struct KeychainError: Error, Equatable {
 }
 
 public struct KeychainTokenVault: TokenVault {
-    private let service: String
-
-    public init(service: String = "com.shumer.Revue.token") {
-        self.service = service
+    /// When a saved token can be read, and whether it may leave the device it was saved on.
+    public enum Accessibility: Sendable {
+        /// Nothing is asked of the Keychain, so the system decides. The Mac app uses this and always has.
+        case systemDefault
+        /// Readable once the device was unlocked after a restart, also while it is locked again, and never
+        /// copied to another device with a backup. For the iPhone: a token belongs to the phone it was
+        /// typed on, and a refresh in the background has to read it.
+        case afterFirstUnlockThisDeviceOnly
     }
 
-    private func query(_ accountID: UUID) -> [CFString: Any] {
+    private let service: String
+    private let accessibility: Accessibility
+
+    public init(service: String = "com.shumer.Revue.token", accessibility: Accessibility = .systemDefault) {
+        self.service = service
+        self.accessibility = accessibility
+    }
+
+    /// What finds the token of an account. It never names an accessibility, so a token is found
+    /// however it was saved.
+    func query(_ accountID: UUID) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: accountID.uuidString]
+    }
+
+    /// What a token saved for the first time is stored with. A token that is replaced keeps what it has.
+    func newItem(_ accountID: UUID, data: Data) -> [CFString: Any] {
+        var item = query(accountID)
+        item[kSecValueData] = data
+        item[kSecAttrLabel] = "Revue GitHub token"
+        switch accessibility {
+        case .systemDefault: break
+        case .afterFirstUnlockThisDeviceOnly: item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        }
+        return item
     }
 
     public func token(for accountID: UUID) throws -> String? {
@@ -38,10 +64,7 @@ public struct KeychainTokenVault: TokenVault {
         let data = Data(token.utf8)
         var status = SecItemUpdate(query(accountID) as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound {
-            var item = query(accountID)
-            item[kSecValueData] = data
-            item[kSecAttrLabel] = "Revue GitHub token"
-            status = SecItemAdd(item as CFDictionary, nil)
+            status = SecItemAdd(newItem(accountID, data: data) as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }

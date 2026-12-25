@@ -211,6 +211,10 @@ turns an error into text for the user.
 | Local clone of each repository, for "Review with Claude" | `~/Library/Application Support/Revue/review-folders.json` |
 | Worktrees of pull requests under review | `~/Library/Application Support/Revue/reviews/{owner}/{name}/pr-{number}` |
 
+The Mac asks nothing of the Keychain about when a token can be read (`KeychainTokenVault.Accessibility.systemDefault`).
+The iPhone app saves its tokens with `.afterFirstUnlockThisDeviceOnly`: they stay on the phone they were typed
+on, out of backups that move to another device, and can be read by a refresh in the background.
+
 JSON files go through `JSONArchive`. Besides them only those worktrees are written to disk, by git, and no
 file ever contains a token.
 
