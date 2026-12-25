@@ -25,6 +25,78 @@ struct CheckStoreTests {
         #expect(cleaned.text.hasSuffix(line) && cleaned.text.split(separator: "\n").allSatisfy { $0.count == 100 })
     }
 
+    @Test func groupsFoldAndMarkersBecomeMarks() {
+        let lines = JobLog.parse("""
+            Current runner version: '2.321.0'
+            ##[group]Operating System
+            Ubuntu
+            24.04
+            ##[endgroup]
+            ##[command]/usr/bin/git fetch
+            [command]/usr/bin/git log
+            ##[warning]Node 20 is deprecated
+            ##[notice]Cache restored
+            ##[debug]Evaluating
+            ##[group]Run swift test
+              ##[error]Process completed with exit code 1.
+            ##[endgroup]
+            Cleaning up
+            """)
+        #expect(lines == [
+            .init(text: "Current runner version: '2.321.0'"),
+            .init(text: "Operating System", mark: .group),
+            .init(text: "Ubuntu", group: 1),
+            .init(text: "24.04", group: 1),
+            .init(text: "/usr/bin/git fetch", mark: .command),
+            .init(text: "/usr/bin/git log", mark: .command),
+            .init(text: "Node 20 is deprecated", mark: .warning),
+            .init(text: "Cache restored", mark: .notice),
+            .init(text: "Evaluating", mark: .debug),
+            .init(text: "Run swift test", mark: .group),
+            .init(text: "Process completed with exit code 1.", mark: .error, group: 9),
+            .init(text: "Cleaning up")
+        ])
+        // Every error of the list on top is found in the log by its text; one the log does not hold is not.
+        #expect(JobLog.errors(in: "##[group]Run\n  ##[error]Process completed with exit code 1.\n##[endgroup]") == ["Process completed with exit code 1."])
+        #expect(JobLog.line(of: "Process completed with exit code 1.", in: lines) == 10)
+        #expect(JobLog.line(of: "Another failure", in: lines) == nil)
+        #expect(JobLog.line(of: "Node 20 is deprecated", in: lines) == nil)
+        // Only the group with the failure starts unfolded, and a failed job opens on its first error.
+        #expect(JobLog.openAtStart(lines) == [9])
+        #expect(JobLog.firstError(in: lines) == 10)
+        #expect(JobLog.visible(lines, open: JobLog.openAtStart(lines)) == [0, 1, 4, 5, 6, 7, 8, 9, 10, 11])
+        #expect(JobLog.visible(lines, open: []) == [0, 1, 4, 5, 6, 7, 8, 9, 11])
+        #expect(JobLog.visible(lines, open: [1, 9]) == Array(lines.indices))
+    }
+
+    @Test func aGroupInsideAGroupStaysInTheOuterOneAndAnUnclosedGroupRunsToTheEnd() {
+        let nested = JobLog.parse("##[group]Outer\na\n##[group]Inner\nb\n##[endgroup]\nc\n##[endgroup]\nd")
+        #expect(nested == [
+            .init(text: "Outer", mark: .group), .init(text: "a", group: 0), .init(text: "Inner", group: 0),
+            .init(text: "b", group: 0), .init(text: "c", group: 0), .init(text: "d")
+        ])
+        let unclosed = JobLog.parse("before\n##[group]\nx\ny")
+        #expect(unclosed == [.init(text: "before"), .init(text: "Group", mark: .group), .init(text: "x", group: 1), .init(text: "y", group: 1)])
+        // An end without a beginning closes nothing and is not shown.
+        #expect(JobLog.parse("a\n##[endgroup]\nb") == [.init(text: "a"), .init(text: "b")])
+    }
+
+    @Test func anEmptyLogALongLineAndALogWithoutMarksParse() {
+        #expect(JobLog.parse("").isEmpty)
+        #expect(JobLog.firstError(in: JobLog.parse("all good")) == nil)
+        #expect(JobLog.openAtStart(JobLog.parse("all good")).isEmpty)
+        let long = String(repeating: "x", count: 50_000)
+        #expect(JobLog.parse(long + "\n") == [.init(text: long), .init(text: "")])
+        // A marker after the runner's own prefix still makes the line an error, as it does for the list of errors.
+        #expect(JobLog.parse("npm ERR! ##[error]boom") == [.init(text: "npm ERR! boom", mark: .error)])
+    }
+
+    @Test func terminalColorsAreRemoved() {
+        #expect(JobLog.clean("2026-12-10T11:22:33.1234567Z \u{1B}[31mFAILED\u{1B}[0m tests/test_api.py\u{1B}[K").text == "FAILED tests/test_api.py")
+        // A bracket that no escape character leads is text of the log.
+        #expect(JobLog.clean("array[31m] stays").text == "array[31m] stays")
+    }
+
     @Test func errorsAreTheLinesTheJobMarkedWithoutRepeats() {
         let log = "ok\n##[error]Process completed with exit code 1.\nSources/A.swift:3: ##[error] Cannot find x \n##[error]\n##[error]Process completed with exit code 1."
         #expect(JobLog.errors(in: log) == ["Process completed with exit code 1.", "Cannot find x"])

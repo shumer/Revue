@@ -49,7 +49,8 @@ Endpoints in use: `user`, `user/orgs`, `user/repos`, `orgs/{org}/repos`, `search
 `Check`, so the screen does not know which kind a check is), `repos/{repo}/check-runs/{id}` with
 `/annotations`, `repos/{repo}/actions/jobs/{id}` (the steps; a job and its check run share the id) and
 `repos/{repo}/actions/jobs/{id}/logs` (plain text behind a redirect, which `JobLog` in core strips of
-timestamps and searches for the lines marked as errors),
+timestamps and the terminal color codes, searches for the lines marked as errors, and `parse` turns it
+into lines with their mark and the group of the runner they fold with, for a screen that draws the log by lines),
 `repos/{repo}/actions/runs/{id}/jobs?filter=latest` (to find the new attempt of a job that was started again),
 `repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 

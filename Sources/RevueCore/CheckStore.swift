@@ -12,8 +12,11 @@ public enum JobLog {
         public let isTruncated: Bool
     }
 
-    /// Without the timestamp GitHub puts in front of every line, and without the byte order mark.
+    /// Without the timestamp GitHub puts in front of every line, the byte order mark and the codes that
+    /// color a terminal.
     public static func clean(_ raw: String) -> Text {
+        // "ESC[31m" and its kind: colors and cursor moves. Most logs hold none, so they are looked for first.
+        let raw = raw.contains("\u{1B}") ? raw.replacing(#/\x1B\[[0-9;?]*[ -/]*[@-~]/#, with: "") : raw
         // By any line break: to Swift a carriage return with a line feed is one character, not a line feed.
         var lines = raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { line -> Substring in
             withoutTimestamp(line.hasPrefix("\u{FEFF}") ? line.dropFirst() : line)
@@ -37,6 +40,87 @@ public enum JobLog {
             return message.isEmpty || !seen.insert(message).inserted ? nil : message
         }
     }
+
+    /// What a line is, as the runner marked it with "##[...]" in front.
+    public enum Mark: Equatable, Sendable { case plain, error, warning, notice, command, debug, group }
+
+    /// One line as it is shown: its text without the marker, and the group it is folded with.
+    public struct Line: Equatable, Sendable {
+        public let text: String
+        public let mark: Mark
+        /// The index of the line that heads the group this one is in. Nil for a line outside every group,
+        /// and for a heading.
+        public let group: Int?
+
+        public init(text: String, mark: Mark = .plain, group: Int? = nil) {
+            self.text = text
+            self.mark = mark
+            self.group = group
+        }
+    }
+
+    /// The lines of a cleaned log. "##[group]Title" heads a group that runs to its "##[endgroup]", or to the
+    /// end of the log when the runner never closed it. A group inside a group stays inside the outer one,
+    /// with its title as an ordinary line: the screen folds one level.
+    public static func parse(_ cleaned: String) -> [Line] {
+        guard !cleaned.isEmpty else { return [] }
+        var lines: [Line] = []
+        var group: Int?
+        var depth = 0
+        for raw in cleaned.split(separator: "\n", omittingEmptySubsequences: false) {
+            let start = raw.drop { $0 == " " || $0 == "\t" }
+            if start.hasPrefix(groupMarker) {
+                let title = start.dropFirst(groupMarker.count).trimmingCharacters(in: .whitespaces)
+                if depth == 0 {
+                    group = lines.count
+                    lines.append(Line(text: title.isEmpty ? "Group" : title, mark: .group))
+                } else {
+                    lines.append(Line(text: title.isEmpty ? "Group" : title, group: group))
+                }
+                depth += 1
+            } else if start.hasPrefix(endGroupMarker) {
+                // An end without a beginning closes nothing.
+                if depth > 0 { depth -= 1 }
+                if depth == 0 { group = nil }
+            } else if let marker = markers.first(where: { start.hasPrefix($0.text) }) {
+                lines.append(Line(text: String(start.dropFirst(marker.text.count)), mark: marker.mark, group: group))
+            } else if raw.contains(errorMarker) {
+                // The runner sometimes writes the marker after its own prefix. `errors` counts such a line too.
+                lines.append(Line(text: String(raw.replacing(errorMarker, with: "")), mark: .error, group: group))
+            } else {
+                lines.append(Line(text: String(raw), group: group))
+            }
+        }
+        return lines
+    }
+
+    /// The groups that start unfolded: those the failure is in. Everything else is read on demand.
+    public static func openAtStart(_ lines: [Line]) -> Set<Int> {
+        Set(lines.filter { $0.mark == .error }.compactMap(\.group))
+    }
+
+    /// The indexes of the lines on screen: every heading and loose line, and the lines of the unfolded groups.
+    public static func visible(_ lines: [Line], open: Set<Int>) -> [Int] {
+        lines.indices.filter { index in lines[index].group.map(open.contains) ?? true }
+    }
+
+    /// Where a failed job is opened: its first error. Nil when the log marks none.
+    public static func firstError(in lines: [Line]) -> Int? {
+        lines.firstIndex { $0.mark == .error }
+    }
+
+    /// The line of the log one of `errors` stands on, to go to it. Nil when the log no longer holds it.
+    public static func line(of error: String, in lines: [Line]) -> Int? {
+        lines.firstIndex { $0.mark == .error && $0.text.trimmingCharacters(in: .whitespaces) == error }
+    }
+
+    private static let groupMarker = "##[group]"
+    private static let endGroupMarker = "##[endgroup]"
+    private static let errorMarker = "##[error]"
+    private static let markers: [(text: String, mark: Mark)] = [
+        (errorMarker, .error), ("##[warning]", .warning), ("##[notice]", .notice), ("##[command]", .command),
+        ("[command]", .command), ("##[debug]", .debug)
+    ]
 
     /// Why the log is not on screen, for the person reading. 404 and 410 are how GitHub says that it no
     /// longer keeps the log.
