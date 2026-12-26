@@ -18,8 +18,11 @@ struct BranchPicker: View {
         } label: {
             Label(selection ?? "Choose a branch", systemImage: "arrow.triangle.branch")
                 .labelStyle(.titleAndIcon)
+                // A long name must not make the form or the toolbar wider.
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
-        .help("Branch")
+        .help(selection ?? "Branch")
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             BranchList(repository: repository, selection: selection, client: client) { name in
                 isOpen = false

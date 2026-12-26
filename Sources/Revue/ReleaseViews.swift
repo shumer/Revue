@@ -330,7 +330,6 @@ struct ReleaseSheet: View {
                     GridRow {
                         Text("Target").foregroundStyle(.secondary)
                         BranchPicker(repository: repository, client: client, selection: form.target) { form.target = $0 }
-                            .fixedSize()
                             .disabled(!form.isNewTag)
                             .help("The branch a new tag is made from")
                     }
