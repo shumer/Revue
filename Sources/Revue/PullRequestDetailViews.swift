@@ -298,7 +298,7 @@ private struct MilestonePicker: View {
 }
 
 /// The frame of a picker in a popover: a filter, then the rows, or how loading them stands.
-private struct PickerList<Item: Sendable, Rows: View>: View {
+struct PickerList<Item: Sendable, Rows: View>: View {
     @Binding var filter: String
     let prompt: LocalizedStringKey
     let items: Loadable<[Item]>
@@ -323,7 +323,7 @@ private struct PickerList<Item: Sendable, Rows: View>: View {
 }
 
 /// A row of a picker: a check mark when it is the chosen one, and the whole row is the button.
-private struct PickerRow<Label: View>: View {
+struct PickerRow<Label: View>: View {
     let isChosen: Bool
     let action: () -> Void
     @ViewBuilder let label: () -> Label

@@ -107,8 +107,8 @@ Four tabs: Code, Commits, Pull requests, Releases.
     then a title, a description and "Create as draft". The repositories offered are the original, the
     repository on screen when it is a fork, and your own fork of it. Opened from a fork, or when you have a
     fork, the form starts as "fork into original", with the original's default branch as the target; both
-    sides can be changed. Without any fork both branches are in the same repository. The first 100 branches
-    of each repository are listed. The new pull request opens as soon as GitHub created it. Forks that
+    sides can be changed. Without any fork both branches are in the same repository. A branch is chosen
+    in the branch picker, which searches every branch of the repository. The new pull request opens as soon as GitHub created it. Forks that
     belong to an organization or were renamed are not found; open the fork itself in that case.
 - **Releases**: the releases of the repository, newest first, 30 per page. A row shows the title, the tag,
   the author, how many files are attached and when it was published, with a badge for a draft, a
@@ -125,13 +125,16 @@ Four tabs: Code, Commits, Pull requests, Releases.
     two marks, **Publish release** makes a draft public, **Delete release...** removes the release and its
     files and leaves the tag. Publishing and deleting ask first.
   - **New release...**: a tag (typed, or picked from the newest 100 the repository has), the branch a new
-    tag is made from, a title, a description, "Pre-release" and "Save as draft". **Generate release notes**
+    tag is made from (the branch picker, with search), a title, a description, "Pre-release" and "Save as draft". **Generate release notes**
     asks GitHub for the description it writes from the pull requests merged since the previous release, or
     since a tag you pick, and puts it into the form to be edited. The form says whether the tag is new. The
     button names what it does (Publish release, Save draft); publishing asks first, because it notifies the
     watchers and starts the workflows that run on a release. If GitHub refuses, its reason is shown and the
     form keeps the text. Changing the tag of an existing release and removing a single file are not built.
-- **Toolbar**: star, branch picker (first 100 branches), reload, open the current file or repository on
+- **Branch picker**: the same control in the toolbar, in the new pull request and in the new release. It
+  opens a list of the first 50 branches with a search field; typing asks GitHub for the branches whose name
+  contains the text, anywhere in the name, so a branch is found in a repository with thousands of them.
+- **Toolbar**: star, branch picker, reload, open the current file or repository on
   GitHub.
 
 ## Commit

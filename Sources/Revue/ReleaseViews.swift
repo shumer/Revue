@@ -10,12 +10,10 @@ struct ReleasesView: View {
     @ViewState private var isCreating = false
     @Environment(\.openRoute) private var openRoute
     private let repository: Repository
-    private let branches: [String]
     private let client: GitHubClient
 
-    init(repository: Repository, branches: [String], client: GitHubClient) {
+    init(repository: Repository, client: GitHubClient) {
         self.repository = repository
-        self.branches = branches
         self.client = client
         _store = ViewState(initialValue: PagedStore(releasesOf: repository.fullName, client: client))
     }
@@ -38,7 +36,7 @@ struct ReleasesView: View {
         // The mark of a build that is still running changes without a click.
         .refreshed { await store.refresh() }
         .sheet(isPresented: $isCreating) {
-            ReleaseSheet(repository: repository, branches: branches, editing: nil, client: client) { release in
+            ReleaseSheet(repository: repository, editing: nil, client: client) { release in
                 // The new release opens at once; the list is read again when it comes back into view.
                 openRoute(route(release))
             }
@@ -46,7 +44,7 @@ struct ReleasesView: View {
     }
 
     private func route(_ release: Release) -> Route {
-        .release(ReleaseRoute(release: release, repository: repository, branches: branches))
+        .release(ReleaseRoute(release: release, repository: repository))
     }
 
     private func row(_ release: Release) -> some View {
@@ -120,12 +118,10 @@ struct ReleaseView: View {
     @ViewState private var downloading: ReleaseAsset?
     @Environment(\.dismiss) private var dismiss
     private let repository: Repository
-    private let branches: [String]
     private let client: GitHubClient
 
-    init(release: Release, repository: Repository, branches: [String], client: GitHubClient) {
+    init(release: Release, repository: Repository, client: GitHubClient) {
         self.repository = repository
-        self.branches = branches
         self.client = client
         _store = ViewState(initialValue: ReleaseStore(release: release, repository: repository.fullName, client: client))
     }
@@ -165,7 +161,7 @@ struct ReleaseView: View {
         }
         .refusalAlert(store.sender, isHeld: isEditing)
         .sheet(isPresented: $isEditing) {
-            ReleaseSheet(repository: repository, branches: branches, editing: release, client: client) { store.show($0) }
+            ReleaseSheet(repository: repository, editing: release, client: client) { store.show($0) }
         }
         .confirmationDialog("Publish \(release.title)?", isPresented: $isConfirmingPublish) {
             Button("Publish release") { Task { await store.publish() } }
@@ -295,10 +291,14 @@ struct ReleaseSheet: View {
     @ViewState private var isConfirmingPublish = false
     /// Called with the release as GitHub now has it.
     private let onSaved: (Release) async -> Void
+    private let repository: Repository
+    private let client: GitHubClient
     @Environment(\.dismiss) private var dismiss
 
-    init(repository: Repository, branches: [String], editing: Release?, client: GitHubClient, onSaved: @escaping (Release) async -> Void) {
-        _form = ViewState(initialValue: ReleaseFormStore(repository: repository, branches: branches, editing: editing, client: client))
+    init(repository: Repository, editing: Release?, client: GitHubClient, onSaved: @escaping (Release) async -> Void) {
+        _form = ViewState(initialValue: ReleaseFormStore(repository: repository, editing: editing, client: client))
+        self.repository = repository
+        self.client = client
         self.onSaved = onSaved
     }
 
@@ -329,13 +329,10 @@ struct ReleaseSheet: View {
                 if form.editing == nil {
                     GridRow {
                         Text("Target").foregroundStyle(.secondary)
-                        Picker("Target", selection: $form.target) {
-                            ForEach(form.branches, id: \.self) { Text($0).tag($0) }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        .disabled(!form.isNewTag)
-                        .help("The branch a new tag is made from")
+                        BranchPicker(repository: repository, client: client, selection: form.target) { form.target = $0 }
+                            .fixedSize()
+                            .disabled(!form.isNewTag)
+                            .help("The branch a new tag is made from")
                     }
                 }
                 GridRow {

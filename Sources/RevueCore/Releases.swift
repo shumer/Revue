@@ -72,7 +72,7 @@ public final class ReleaseFormStore {
     public let repository: String
     /// The release being changed. Nil for a new one.
     public let editing: Release?
-    /// The branches a new tag can be made from.
+    /// The branches the form was given to offer. Empty where the view searches them on GitHub instead.
     public let branches: [String]
     public var tag: String
     public var target: String
@@ -88,7 +88,7 @@ public final class ReleaseFormStore {
 
     private let client: GitHubClient
 
-    public init(repository: Repository, branches: [String], editing: Release? = nil, client: GitHubClient) {
+    public init(repository: Repository, branches: [String] = [], editing: Release? = nil, client: GitHubClient) {
         self.repository = repository.fullName
         self.branches = branches.isEmpty ? [repository.defaultBranch] : branches
         self.editing = editing

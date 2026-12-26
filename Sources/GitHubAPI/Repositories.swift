@@ -207,6 +207,37 @@ extension GitHubClient {
         try await list("repos/\(repository.fullName)/branches", page: page)
     }
 
+    /// The names of the branches that contain the text, or the first ones when it is empty. GraphQL,
+    /// because REST can only list branches, and a repository may have thousands.
+    public func searchBranches(of repository: Repository, matching text: String, limit: Int = 50) async throws -> [String] {
+        struct Variables: Encodable {
+            let owner: String
+            let name: String
+            let text: String
+            let limit: Int
+        }
+        struct Result: Decodable {
+            struct Repository: Decodable {
+                struct Refs: Decodable {
+                    struct Node: Decodable { let name: String }
+                    let nodes: [Node]
+                }
+                let refs: Refs?
+            }
+            let repository: Repository?
+        }
+        let (owner, name) = try Self.ownerAndName(repository.fullName)
+        let query = """
+            query($owner: String!, $name: String!, $text: String!, $limit: Int!) {
+              repository(owner: $owner, name: $name) { refs(refPrefix: "refs/heads/", query: $text, first: $limit) { nodes { name } } }
+            }
+            """
+        let result: Result = try await graphQL(query, variables: Variables(owner: owner, name: name, text: text, limit: limit))
+        // A repository the token cannot see comes back as null, not as an error.
+        guard let refs = result.repository?.refs else { throw GitHubError.http(status: 404, message: nil) }
+        return refs.nodes.map(\.name)
+    }
+
     /// The whole file tree of a branch, tag or commit in one call.
     public func tree(of repository: Repository, ref: String) async throws -> GitTree {
         try await get("repos/\(repository.fullName)/git/trees/\(ref)", query: [URLQueryItem(name: "recursive", value: "1")]).value

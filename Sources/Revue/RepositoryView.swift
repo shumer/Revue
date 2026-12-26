@@ -39,7 +39,7 @@ struct RepositoryView: View {
                 RepositoryPullRequestsView(repository: browser.repository, client: client)
                     .id(reloadSignal)
             case .releases:
-                ReleasesView(repository: browser.repository, branches: browser.branches.map(\.name), client: client)
+                ReleasesView(repository: browser.repository, client: client)
                     .id(reloadSignal)
             }
         }
@@ -60,7 +60,9 @@ struct RepositoryView: View {
                 StarButton(repository: browser.repository, repositoryList: repositoryList)
             }
             ToolbarItem {
-                branchMenu
+                BranchPicker(repository: browser.repository, client: client, selection: browser.ref) { name in
+                    Task { await browser.select(ref: name) }
+                }
             }
             ToolbarItem {
                 ReloadButton {
@@ -72,28 +74,6 @@ struct RepositoryView: View {
         }
         .tabShortcuts([Tab.code, .commits, .pullRequests, .releases], selection: $tab)
         .task { await browser.loadTree() }
-        .task { await browser.loadBranches() }
-    }
-
-    private var branchMenu: some View {
-        Menu {
-            ForEach(browser.branches, id: \.name) { branch in
-                Button {
-                    Task { await browser.select(ref: branch.name) }
-                } label: {
-                    if branch.name == browser.ref {
-                        Label(branch.name, systemImage: "checkmark")
-                    } else {
-                        Text(branch.name)
-                    }
-                }
-            }
-        } label: {
-            Label(browser.ref, systemImage: "arrow.triangle.branch")
-                .labelStyle(.titleAndIcon)
-        }
-        .help("Branch")
-        .disabled(browser.branches.isEmpty)
     }
 }
 

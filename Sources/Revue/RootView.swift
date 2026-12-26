@@ -153,7 +153,7 @@ struct RootView: View {
             case .check(let ref):
                 CheckView(ref: ref, client: client)
             case .release(let route):
-                ReleaseView(release: route.release, repository: route.repository, branches: route.branches, client: client)
+                ReleaseView(release: route.release, repository: route.repository, client: client)
             }
         }
     }

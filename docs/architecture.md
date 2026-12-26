@@ -119,6 +119,7 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | `ReviewStore` | changed files with parsed diffs, review threads, pending comments, sending | `PullRequestView` |
 | `CommitStore` | one commit and the parsed diffs of its files | `CommitView` |
 | `CheckStore` | one check: its steps, annotations and log, starting it again and cancelling its run | `CheckView` |
+| `BranchSearch` | the branches a branch picker lists: the first ones, then the ones GitHub finds for the text (GraphQL `refs` with `query`, REST only lists) | `BranchPicker` |
 | `QuickOpenStore` | what quick open lists for the text typed: local matches, then the search on GitHub | `QuickOpenView` |
 | `NewPullRequestStore` | the form for a new pull request | `NewPullRequestSheet` |
 | `RepositoryBrowser` | branch, file tree, open file and its blame of one repository | `RepositoryView` |

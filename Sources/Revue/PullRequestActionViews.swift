@@ -395,9 +395,11 @@ struct NewPullRequestSheet: View {
     @ViewState private var store: NewPullRequestStore
     /// Called with the new pull request after GitHub created it.
     private let onCreated: (PullRequestRef) async -> Void
+    private let client: GitHubClient
     @Environment(\.dismiss) private var dismiss
 
     init(repository: Repository, viewer: String?, client: GitHubClient, onCreated: @escaping (PullRequestRef) async -> Void) {
+        self.client = client
         _store = ViewState(initialValue: NewPullRequestStore(repository: repository, viewer: viewer, client: client))
         self.onCreated = onCreated
     }
@@ -413,9 +415,9 @@ struct NewPullRequestSheet: View {
                 ErrorStateView(error: error) { await store.load() }
             case .loaded(let repositories):
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-                    side("Changes from", repositories: repositories, repository: store.source, branches: store.sourceBranches,
+                    side("Changes from", repositories: repositories, repository: store.source,
                          branch: $store.head) { await store.select(source: $0) }
-                    side("Into", repositories: repositories, repository: store.target, branches: store.targetBranches,
+                    side("Into", repositories: repositories, repository: store.target,
                          branch: $store.base) { await store.select(target: $0) }
                 }
                 if repositories.count == 1 {
@@ -454,7 +456,7 @@ struct NewPullRequestSheet: View {
     }
 
     /// One row of the form: which repository and which branch in it.
-    private func side(_ title: LocalizedStringKey, repositories: [Repository], repository: Repository, branches: Loadable<[String]>,
+    private func side(_ title: LocalizedStringKey, repositories: [Repository], repository: Repository,
                       branch: Binding<String?>, select: @escaping (Repository) async -> Void) -> some View {
         GridRow {
             Text(title).foregroundStyle(.secondary)
@@ -466,19 +468,7 @@ struct NewPullRequestSheet: View {
             }
             .labelsHidden()
             .disabled(repositories.count == 1)
-            switch branches {
-            case .idle, .loading:
-                ProgressView().controlSize(.small)
-            case .failed(let error):
-                Text(ErrorText.describe(error)).font(.caption).foregroundStyle(.red).lineLimit(2)
-            case .loaded(let names):
-                Picker("Branch", selection: branch) {
-                    Text("Choose a branch").tag(String?.none)
-                    ForEach(names, id: \.self) { Text($0).tag(String?.some($0)) }
-                }
-                .labelsHidden()
-                .help(names.count == 100 ? "Only the first 100 branches are listed" : "Branch")
-            }
+            BranchPicker(repository: repository, client: client, selection: branch.wrappedValue) { branch.wrappedValue = $0 }
         }
     }
 }

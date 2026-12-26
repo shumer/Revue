@@ -16,8 +16,6 @@ enum Route: Hashable {
 struct ReleaseRoute: Hashable {
     let release: Release
     let repository: Repository
-    /// The branches the edit form offers.
-    let branches: [String]
 }
 
 /// Puts a screen on top of the current one, for the places a link cannot do it: after a form made
