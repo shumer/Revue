@@ -302,6 +302,9 @@ struct PickerList<Item: Sendable, Rows: View>: View {
     @Binding var filter: String
     let prompt: LocalizedStringKey
     let items: Loadable<[Item]>
+    /// The size of a popover. A sheet brings its own padding and is wider.
+    var width: CGFloat = 300
+    var padding: CGFloat = 12
     @ViewBuilder let rows: ([Item]) -> Rows
 
     var body: some View {
@@ -317,8 +320,8 @@ struct PickerList<Item: Sendable, Rows: View>: View {
                 FittingScroll(maxHeight: 260) { rows(items) }
             }
         }
-        .padding(12)
-        .frame(width: 300)
+        .padding(padding)
+        .frame(width: width)
     }
 }
 

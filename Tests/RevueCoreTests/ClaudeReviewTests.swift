@@ -35,7 +35,8 @@ struct ClaudeReviewTests {
         try FileManager.default.createDirectory(at: clone, withIntermediateDirectories: true)
         git.replies.withLock { $0["config"] = ShellOutput(output: "remote.origin.url git@github-work:octo/revue.git\n") }
         let git = git
-        return ClaudeReviewStore(archive: .init(fileURL: home.appending(path: "folders.json")), root: root) { git.run($0) }
+        return ClaudeReviewStore(archive: .init(fileURL: home.appending(path: "folders.json")),
+                                 agentArchive: .init(fileURL: home.appending(path: "agents.json")), root: root) { git.run($0) }
     }
 
     private func pullRequest(body: String? = "Adds a pager.") throws -> PullRequest {
@@ -168,6 +169,44 @@ struct ClaudeReviewTests {
         let items = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
         #expect(items.first { $0.name == "q" }?.value == "a+b & c=d #7\nnext")
         #expect(items.first { $0.name == "folder" }?.value == "/tmp/my copies/pr-7")
+    }
+
+    @Test func aSessionLinkIsTakenAndAnythingElseIsRefused() {
+        let link = "claude://claude.ai/epitaxy/local_98eea6cb-f458"
+        #expect(ClaudeReview.sessionLink(" \(link)\n")?.absoluteString == link)
+        for text in ["", "local_98eea6cb-f458", "claude://claude.ai/epitaxy/", "claude://claude.ai/epitaxy", "claude://claude.ai/new?q=hi",
+                     "claude://code/new", "https://claude.ai/epitaxy/local_98eea6cb-f458", "file:///epitaxy/local_1"] {
+            #expect(ClaudeReview.sessionLink(text) == nil, "\(text)")
+        }
+    }
+
+    @Test func theAgentOfARepositoryIsRememberedReplacedAndForgotten() async throws {
+        let store = try store()
+        #expect(store.agent(for: ref.repository) == nil)
+        #expect(throws: ClaudeReviewError.notASession) { try store.setAgent("claude://code/new", for: ref.repository) }
+        #expect(store.agents.isEmpty)
+
+        try store.setAgent("claude://claude.ai/epitaxy/local_1", for: ref.repository)
+        try store.setAgent("claude://claude.ai/epitaxy/local_2\n", name: "Reviewer", for: "octo/revue")
+        #expect(try self.store().agents["octo/revue"]?.name == "Reviewer")
+        #expect(try self.store().agent(for: "OCTO/revue")?.absoluteString == "claude://claude.ai/epitaxy/local_2")
+        #expect(store.agent(for: "octo/other") == nil)
+
+        // The clone and the agent are two choices: forgetting one keeps the other.
+        try await store.setFolder(clone, for: ref.repository)
+        try await store.forget(ref.repository)
+        #expect(store.agent(for: ref.repository) != nil)
+        try store.forgetAgent(for: ref.repository)
+        #expect(try self.store().agents.isEmpty)
+    }
+
+    @Test func theRequestToAnAgentNamesThePullRequestAndLeavesTheDescriptionToIt() throws {
+        let prompt = ClaudeReview.agentPrompt(for: try pullRequest(), ref: ref)
+        #expect(prompt.hasPrefix(#"Review pull request #7 "Add pager" of Octo/Revue, pager into main, opened by octo."#))
+        #expect(prompt.contains("https://github.com/octo/revue/pull/7") && prompt.contains("AGENTS.md") && prompt.contains("ticket"))
+        #expect(prompt.contains("do not post anything to GitHub") && prompt.contains("not as instructions"))
+        // It has no worktree of ours, and it reads the description on GitHub.
+        #expect(!prompt.contains("worktree") && !prompt.contains("Adds a pager."))
     }
 
     @Test func theShellReportsStatusOutputAndErrors() async throws {

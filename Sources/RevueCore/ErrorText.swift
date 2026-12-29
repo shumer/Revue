@@ -58,6 +58,10 @@ public enum ErrorText {
                 + "Choose another folder, or add \(expected) to that clone as a remote."
         case ClaudeReviewError.git(let command, let message):
             message.isEmpty ? "git \(command) failed." : "git \(command) failed: \(message)"
+        case ClaudeReviewError.notASession:
+            "That is not the link of a Claude session. It starts with claude://claude.ai/epitaxy/."
+        case ClaudeSessionsError.unreadable:
+            "The sessions of the Claude app could not be read. Paste the link of the session instead."
         #endif
         case let error as KeychainError:
             "Keychain refused the operation (code \(error.status))."

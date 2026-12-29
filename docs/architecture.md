@@ -123,14 +123,19 @@ All stores are `@MainActor @Observable` and live in `RevueCore`.
 | `QuickOpenStore` | what quick open lists for the text typed: local matches, then the search on GitHub | `QuickOpenView` |
 | `NewPullRequestStore` | the form for a new pull request | `NewPullRequestSheet` |
 | `RepositoryBrowser` | branch, file tree, open file and its blame of one repository | `RepositoryView` |
-| `ClaudeReviewStore` | the local clone of each repository, and the worktrees made for reviews | the app |
+| `ClaudeReviewStore` | the local clone and the review agent of each repository, and the worktrees made for reviews | the app |
 
 "Review with Claude" is the one thing that does not go to GitHub through the client. `ClaudeReviewStore`
 runs `/usr/bin/git` in the owner's clone (`config --get-regexp` for the remotes, `fetch {remote or address}
 refs/pull/{n}/head {base}`, where a clone of a fork gets the address of the original built from its own,
 `worktree add --detach`, later `checkout --detach` inside the worktree, `worktree remove`), with the owner's
 git credentials and never with the token. `ClaudeReview` builds the prompt and the
-`claude://code/new?folder=...&q=...` link, and the view opens it. Processes are started in one place,
+`claude://code/new?folder=...&q=...` link, and the view opens it. For a session that exists the link is
+`claude://claude.ai/epitaxy/{id}`; the Claude app drops any text in it, so the view puts the request
+(`ClaudeReview.agentPrompt`) on the clipboard first. The sessions to choose from are read by `ClaudeSessions` from
+`~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json`: the app's own undocumented
+format, of which only the id, title, folder, last activity, archive and schedule marks are decoded. Nothing is
+written there, and when nothing reads as a session the sheet says so and still takes a link. Processes are started in one place,
 `Shell.run`, which the updater uses as well.
 
 Loads are guarded against stale answers: after every `await` a store checks that the account, owner, branch,
@@ -214,6 +219,7 @@ turns an error into text for the user.
 | Theme, code font, notifications and update check | `~/Library/Application Support/Revue/settings.json` |
 | Review requests already announced, per account | `~/Library/Application Support/Revue/review-requests.json` |
 | Local clone of each repository, for "Review with Claude" | `~/Library/Application Support/Revue/review-folders.json` |
+| Link of the review agent's session of each repository | `~/Library/Application Support/Revue/review-agents.json` |
 | Worktrees of pull requests under review | `~/Library/Application Support/Revue/reviews/{owner}/{name}/pr-{number}` |
 
 The Mac asks nothing of the Keychain about when a token can be read (`KeychainTokenVault.Accessibility.systemDefault`).

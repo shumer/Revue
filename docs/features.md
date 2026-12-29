@@ -222,7 +222,23 @@ Opens from any pull request list and takes the whole right side, with Back to re
 
 ### Review with Claude
 
-Hands the pull request to the Claude app for a review with the whole code at hand.
+Hands the pull request to the Claude app for a review with the whole code at hand. The button is a menu with
+two ways to do it.
+
+**Ask my agent** is for a Claude session you already have for the repository:
+
+- The first time for a repository it asks which session that is and remembers it. The sessions of the Claude
+  app on this Mac are listed with their title and folder, the latest first, with a search over both; archived
+  ones and runs of a schedule are left out. A click chooses the session and opens it.
+- The link of a session (`claude://claude.ai/epitaxy/...`) can be pasted instead, also when the list cannot be
+  read. Any other text is refused.
+- It copies a review request and opens the session. Pasting (⌘V) and sending are yours: the Claude app takes
+  no text for an existing session from a link. The request replaces what was on the clipboard.
+- The request names the pull request with its number, title, branches, author and address, and asks to read the
+  description and its ticket, follow `AGENTS.md` and `CLAUDE.md`, and report there without changing or
+  posting anything. No clone and no worktree is involved.
+
+**New session in a worktree** starts from nothing:
 
 - The first time for a repository the button asks for your local clone of it, or of your fork of it, and
   remembers the folder. A clone of the repository is one with a remote that points at it. A clone of a fork
@@ -355,7 +371,8 @@ Settings... (Command+comma). There are two tabs: General and Accounts.
   get a notification each, more get one for all of them. A click opens the pull request (or the review
   queue), switching the account when needed. Only the first page of each queue is watched.
 - **Review with Claude**: the local clones chosen so far. "Forget" removes the choice and the review
-  copies made from that clone.
+  copies made from that clone. The sessions chosen for **Ask my agent** are listed below them by name; "Forget" makes
+  the button ask again.
 - **Updates**: see below.
 
 ## Updates
