@@ -29,24 +29,21 @@ public enum Shell {
             let output = Pipe(), errors = Pipe()
             process.standardOutput = output
             process.standardError = errors
-            // Read while it runs: a full pipe would stop the tool before it ends.
+            // Read while it runs: a full pipe would stop the tool before it ends. Reading happens under the lock,
+            // so the end never looks while a callback holds text it has taken out and not yet kept.
             let said = Mutex(Data()), complained = Mutex(Data())
             output.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                said.withLock { $0.append(data) }
+                said.withLock { $0.append(handle.availableData) }
             }
             errors.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                complained.withLock { $0.append(data) }
+                complained.withLock { $0.append(handle.availableData) }
             }
             process.terminationHandler = { process in
                 output.fileHandleForReading.readabilityHandler = nil
                 errors.fileHandleForReading.readabilityHandler = nil
                 // Whatever arrived after the last callback.
-                let rest = output.fileHandleForReading.readDataToEndOfFile()
-                let restOfErrors = errors.fileHandleForReading.readDataToEndOfFile()
-                let text = said.withLock { String(decoding: $0 + rest, as: UTF8.self) }
-                let errorText = complained.withLock { String(decoding: $0 + restOfErrors, as: UTF8.self) }
+                let text = said.withLock { String(decoding: $0 + output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
+                let errorText = complained.withLock { String(decoding: $0 + errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
                 continuation.resume(returning: ShellOutput(status: process.terminationStatus, output: text, errors: errorText))
             }
             do {
