@@ -38,6 +38,8 @@ public struct ReviewThread: Decodable, Equatable, Identifiable, Sendable {
         public let diffHunk: String?
 
         public var id: URL { url }
+        /// What to change or delete. Nil for a comment GitHub gives no number for.
+        public var commentID: CommentID? { databaseId.map(CommentID.line) }
     }
 
     struct ReviewID: Decodable, Equatable, Sendable {

@@ -371,7 +371,10 @@ struct ThreadView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 ForEach(thread.replies) { comment in
-                    CommentCard(author: comment.author, action: "commented", date: comment.createdAt, text: comment.body, tint: nil)
+                    CommentCard(author: comment.author, action: "commented", date: comment.createdAt, text: comment.body, tint: nil,
+                                edit: comment.commentID.map { id in
+                                    .init(save: { await store.edit(id, text: $0) }, delete: { await store.delete(id) })
+                                })
                 }
                 if isReplying {
                     CommentComposer(prompt: "Reply", action: "Send reply") { text in
@@ -401,7 +404,7 @@ struct ThreadView: View {
     }
 }
 
-/// A text field with a button that names what happens to the text. Used for line comments and replies.
+/// A text field with a button that names what happens to the text. Used for comments, replies and changing them.
 struct CommentComposer: View {
     let prompt: LocalizedStringKey
     let action: LocalizedStringKey
@@ -410,8 +413,10 @@ struct CommentComposer: View {
     /// Nil for a field that is always there, like the one under a conversation: it has no Cancel
     /// and does not take the keyboard when it appears.
     let cancel: (() -> Void)?
+    /// A long text that is being changed needs more room than a new one.
+    private let height: ClosedRange<CGFloat>
 
-    @ViewState private var text = ""
+    @ViewState private var text: String
     @ViewState private var isBusy = false
     @FocusState private var isFocused: Bool
     @ViewState private var selection: TextSelection?
@@ -425,6 +430,16 @@ struct CommentComposer: View {
     @ViewState private var listHeight: CGFloat = 0
     /// The pull request the comment belongs to, for the people an "@" can name. Absent outside one.
     @Environment(PullRequestStore.self) private var pullRequest: PullRequestStore?
+
+    init(prompt: LocalizedStringKey, action: LocalizedStringKey, initialText: String = "",
+         submit: @escaping (String) async -> Bool, cancel: (() -> Void)?) {
+        self.prompt = prompt
+        self.action = action
+        self.submit = submit
+        self.cancel = cancel
+        height = initialText.count > 200 ? 220...400 : 70...160
+        _text = ViewState(initialValue: initialText)
+    }
 
     /// The login being typed at the caret.
     private var mention: Mention.Query? {
@@ -467,7 +482,7 @@ struct CommentComposer: View {
     var body: some View {
         let people = suggestions
         VStack(alignment: .trailing, spacing: 6) {
-            BorderedTextEditor(text: $text, selection: $selection, label: prompt, minHeight: 70, maxHeight: 160)
+            BorderedTextEditor(text: $text, selection: $selection, label: prompt, minHeight: height.lowerBound, maxHeight: height.upperBound)
                 .focused($isFocused)
                 .onKeyPress(.downArrow) { key { people, row in highlighted = (row + 1) % people.count } }
                 .onKeyPress(.upArrow) { key { people, row in highlighted = (row + people.count - 1) % people.count } }

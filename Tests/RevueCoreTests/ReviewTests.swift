@@ -40,6 +40,24 @@ struct ReviewTests {
         #expect(sent.contains("pullRequestReview { databaseId }") && sent.contains("diffHunk"))
     }
 
+    @Test func aCommentOnALineIsChangedAndDeletedAndTheThreadsAreReadAgain() async {
+        let transport = StubTransport(sequences: [
+            "/graphql": [.init(body: threadsJSON(thread("T1", line: "11"))), .init(body: threadsJSON(thread("T1", line: "11"))), .init(body: threadsJSON(""))],
+            "/repos/octo/revue/pulls/comments/11": [.init(status: 404, body: #"{"message": "Not Found"}"#), .init(body: "{}"), .init(status: 204, body: "")]
+        ])
+        let store = ReviewStore(ref: ref, client: GitHubClient(token: "t", transport: transport))
+        await store.loadThreads()
+        guard let id = store.threads.value?.first?.replies.first?.commentID else { Issue.record("No comment"); return }
+        #expect(id == .line(11))
+        #expect(await store.edit(id, text: "") == false && transport.requests.count == 1)
+        #expect(await store.edit(id, text: "Because") == false && store.actionError != nil)
+        // Refused, so nothing is read again.
+        #expect(transport.requests.count == 2)
+        #expect(await store.edit(id, text: "Because") && transport.requests.count == 4)
+        await store.delete(id)
+        #expect(store.threads.value?.isEmpty == true)
+    }
+
     @Test func theTailOfAHunkIsItsLastLinesWithoutTheHeader() {
         let hunk = "@@ -10,4 +10,5 @@ func a()\n one\n two\n-three\n+four\n+five"
         #expect(DiffParser.tail(ofHunk: hunk).map(\.text) == ["two", "three", "four", "five"])

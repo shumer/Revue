@@ -476,7 +476,8 @@ struct PullRequestView: View {
                     .padding(.horizontal, 12)
                 }
                 CommentCard(author: pullRequest.user, action: "opened this pull request", date: pullRequest.createdAt,
-                            text: PullRequestBody.withoutRepeatedTitle(pullRequest.body ?? "", title: pullRequest.title), tint: nil)
+                            text: PullRequestBody.withoutRepeatedTitle(pullRequest.body ?? "", title: pullRequest.title), tint: nil,
+                            edit: .init(source: pullRequest.body ?? "", save: { await store.editDescription($0) }))
                 switch store.timeline {
                 case .idle, .loading:
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
@@ -486,7 +487,8 @@ struct PullRequestView: View {
                     ForEach(items) { item in
                         switch item {
                         case .entry(let entry):
-                            CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint)
+                            CommentCard(author: entry.author, action: entry.kind.action, date: entry.date, text: entry.body, tint: entry.kind.tint,
+                                        edit: edit(of: entry))
                             // The comments a review left on lines, where they can be answered and resolved.
                             if let id = entry.reviewID {
                                 ForEach(review.threads(startedBy: id)) { thread in
@@ -520,6 +522,12 @@ struct PullRequestView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .cardStyle()
             }
+    }
+
+    /// A review without a summary has no text to change: GitHub takes none for it later.
+    private func edit(of entry: TimelineEntry) -> CommentCard<EmptyView>.Edit? {
+        guard let id = entry.commentID, !entry.body.isEmpty else { return nil }
+        return .init(save: { await store.edit(id, text: $0) }, delete: id.canBeDeleted ? { await store.delete(id) } : nil)
     }
 
     /// Commits between two entries of the conversation, each opening the commit.
@@ -628,9 +636,25 @@ struct CommentCard<Accessory: View>: View {
     let date: Date?
     let text: String
     let tint: Color?
+    /// How the author changes the text. Offered only when the account that is looking wrote it.
+    var edit: Edit?
     @ViewBuilder let accessory: () -> Accessory
 
+    struct Edit {
+        /// The text as GitHub has it, when the card shows it in another form.
+        var source: String?
+        /// Returns false when GitHub refused, so the text stays in the field.
+        let save: (String) async -> Bool
+        /// Nil for a text that cannot be deleted: a description, the summary of a review.
+        var delete: (() async -> Void)?
+    }
+
+    @ViewState private var isEditing = false
+    @ViewState private var isConfirmingDelete = false
+    @Environment(PullRequestStore.self) private var pullRequest: PullRequestStore?
+
     var body: some View {
+        let own = pullRequest?.isOwn(author) == true ? edit : nil
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let author {
@@ -645,11 +669,34 @@ struct CommentCard<Accessory: View>: View {
                     RelativeDateText(date: date).foregroundStyle(.secondary)
                 }
                 accessory()
+                if let own, !isEditing {
+                    Button("Edit") { isEditing = true }
+                        .buttonStyle(.link)
+                    if own.delete != nil {
+                        Button("Delete...", role: .destructive) { isConfirmingDelete = true }
+                            .buttonStyle(.link)
+                    }
+                }
             }
             .font(.callout)
-            if !text.isEmpty {
+            if let own, isEditing {
+                let source = own.source ?? text
+                CommentComposer(prompt: "Markdown works.", action: "Save", initialText: source) { new in
+                    // Nothing changed, nothing to send.
+                    let saved = if new == source { true } else { await own.save(new) }
+                    if saved { isEditing = false }
+                    return saved
+                } cancel: {
+                    isEditing = false
+                }
+            } else if !text.isEmpty {
                 MarkdownText(text: text)
             }
+        }
+        .confirmationDialog("Delete this comment?", isPresented: $isConfirmingDelete) {
+            Button("Delete comment", role: .destructive) { Task { await own?.delete?() } }
+        } message: {
+            Text("It is removed from the pull request for everyone and cannot be restored.")
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -658,8 +705,8 @@ struct CommentCard<Accessory: View>: View {
 }
 
 extension CommentCard where Accessory == EmptyView {
-    init(author: Owner?, action: LocalizedStringKey, date: Date?, text: String, tint: Color?) {
-        self.init(author: author, action: action, date: date, text: text, tint: tint) { EmptyView() }
+    init(author: Owner?, action: LocalizedStringKey, date: Date?, text: String, tint: Color?, edit: Edit? = nil) {
+        self.init(author: author, action: action, date: date, text: text, tint: tint, edit: edit) { EmptyView() }
     }
 }
 

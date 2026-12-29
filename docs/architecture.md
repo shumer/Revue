@@ -57,11 +57,13 @@ with the mark of every row, so the tints and the click on a heading are drawn by
 `repos/{repo}/pulls/{number}/commits`, `repos/{repo}/pulls/{number}/files`, `repos/{repo}/commits/{sha}`.
 
 Writes: `POST repos/{repo}/pulls/{number}/reviews` (verdict, summary and inline comments at once),
-`POST repos/{repo}/pulls/{number}/comments/{id}/replies`, and the GraphQL mutations `resolveReviewThread`
+`POST repos/{repo}/pulls/{number}/comments/{id}/replies`, the texts named by `CommentID`
+(`PATCH` and `DELETE repos/{repo}/issues/comments/{id}` and `repos/{repo}/pulls/comments/{id}`,
+`PUT repos/{repo}/pulls/{number}/reviews/{id}` for the summary of a review), and the GraphQL mutations `resolveReviewThread`
 and `unresolveReviewThread`. Threads are read with the GraphQL `reviewThreads` connection.
 Actions: `POST repos/{repo}/actions/jobs/{id}/rerun` and `POST repos/{repo}/actions/runs/{id}/cancel`, both
 without a body.
-Pull request actions: `POST repos/{repo}/pulls`, `PATCH repos/{repo}/pulls/{number}` (state),
+Pull request actions: `POST repos/{repo}/pulls`, `PATCH repos/{repo}/pulls/{number}` (state, description),
 `PUT repos/{repo}/pulls/{number}/merge` (with the head `sha`), `DELETE repos/{repo}/git/refs/heads/{branch}`,
 `POST` and `DELETE repos/{repo}/pulls/{number}/requested_reviewers`. Draft and ready for review are the
 GraphQL mutations `convertPullRequestToDraft` and `markPullRequestReadyForReview` on the node id, because

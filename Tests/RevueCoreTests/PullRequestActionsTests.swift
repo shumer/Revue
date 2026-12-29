@@ -99,6 +99,56 @@ struct PullRequestActionsStoreTests {
         #expect(store.timeline.value?.map(\.id) == ["comment-5"])
     }
 
+    @Test func anOwnCommentIsChangedAndDeletedAndARefusalLeavesItThere() async {
+        func comment(_ body: String) -> String {
+            #"[{"id": 5, "user": {"login": "octo"}, "body": "\#(body)", "created_at": "2026-12-01T13:00:00Z", "html_url": "https://github.com/c/5"}]"#
+        }
+        let transport = StubTransport(sequences: [
+            "/repos/octo/revue/issues/7/comments": [.init(body: comment("Old")), .init(body: comment("New")), empty],
+            "/repos/octo/revue/issues/comments/5": [.init(status: 403, body: #"{"message": "Forbidden"}"#), .init(body: "{}"), .init(status: 204, body: "")],
+            "/repos/octo/revue/pulls/7/reviews": [empty],
+            "/repos/octo/revue/pulls/7/commits": [empty],
+            "/repos/octo/revue/issues/7/events": [empty]
+        ])
+        let store = PullRequestStore(ref: ref, viewer: "Octo", client: GitHubClient(token: "t", transport: transport))
+        var bodies: [String] {
+            (store.timeline.value ?? []).compactMap { if case .entry(let entry) = $0 { entry.body } else { nil } }
+        }
+        await store.loadTimeline()
+        guard case .entry(let entry)? = store.timeline.value?.first, let id = entry.commentID else { Issue.record("No comment"); return }
+        #expect(id == .conversation(5) && entry.reviewID == nil)
+        #expect(store.isOwn(entry.author) && !store.isOwn(Owner(login: "ann")) && !store.isOwn(nil))
+        #expect(!PullRequestStore(ref: ref, client: GitHubClient(token: "t", transport: transport)).isOwn(entry.author))
+
+        let asked = transport.requests.count
+        #expect(await store.edit(id, text: " \n") == false)
+        #expect(transport.requests.count == asked)
+
+        #expect(await store.edit(id, text: "New") == false)
+        #expect(store.sender.error as? GitHubError == .http(status: 403, message: "Forbidden"))
+        #expect(bodies == ["Old"])
+
+        #expect(await store.edit(id, text: " New\n"))
+        #expect(bodies == ["New"])
+        await store.delete(id)
+        #expect(bodies.isEmpty && store.sender.error == nil)
+    }
+
+    @Test func theDescriptionIsReplacedAndARefusalKeepsTheOldOne() async {
+        let (store, transport) = store(["/repos/octo/revue/pulls/7": [
+            .init(status: 422, body: #"{"message": "Validation Failed"}"#), .init(body: pullJSON())
+        ]])
+        #expect(await store.editDescription("  ") == false)
+        #expect(transport.requests.isEmpty)
+        #expect(await store.editDescription("Better") == false)
+        #expect(store.pullRequest.value == nil && store.sender.error != nil)
+
+        #expect(await store.editDescription(" Better\n"))
+        #expect(store.pullRequest.value?.number == 7)
+        #expect(transport.requests.last?.httpMethod == "PATCH")
+        #expect(transport.requests.last?.httpBody.map { String(decoding: $0, as: UTF8.self) } == #"{"body":"Better"}"#)
+    }
+
     @Test func mergeSendsTheCommitOnScreenAndReportsRefusal() async throws {
         let (store, transport) = store([
             "/repos/octo/revue/pulls/7": [.init(body: pullJSON()), .init(body: pullJSON(state: "closed", merged: true))],

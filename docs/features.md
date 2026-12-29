@@ -178,7 +178,13 @@ Opens from any pull request list and takes the whole right side, with Back to re
 - **Add a comment**, at the end of the conversation: a comment on the pull request as a whole, not tied to
   a line. It is sent at once with the **Comment** button or Command-Return and appears in the conversation;
   everyone subscribed to the pull request is notified. If GitHub refuses, its reason is shown and the text
-  stays in the field. Editing and deleting a comment are not built.
+  stays in the field.
+- **Edit** and **Delete...** stand on the comments you wrote, also on lines and in replies, here and on Files
+  changed. Edit turns the text into a field with **Save** and **Cancel**; an empty text cannot be saved, and if
+  GitHub refuses, its reason is shown and the text stays in the field. Delete asks first and cannot be undone.
+  The summary of your own review can be edited too, but not deleted: GitHub keeps a submitted review, and
+  editing it leaves its verdict as it is. The description has **Edit** when you opened the pull request.
+  Texts of other people have no buttons, also where GitHub would let you change them.
 - **Mentions**: typing "@" in a comment field (the conversation, a comment on a line, a reply) lists the
   people it can name right under the "@", and the page scrolls so the whole list is in view: the author, the reviewers and everyone who wrote in the conversation
   first, then the first 100 people of the repository, without the account that is writing. Typing narrows the list by login. Up and Down choose,
@@ -321,7 +327,7 @@ are under the header. Every button names what it does, and GitHub's reason is sh
   - **Lock conversation...** (asks first) and **Unlock conversation**; for a pull request from a fork,
     whether maintainers may edit it, which its author can switch.
   When the details cannot be read, the block says so and offers to try again; the rest of the screen stays.
-- Editing the title or description is not built.
+- Editing the title is not built.
 
 Descriptions, comments and reviews are rendered as Markdown in the GitHub style: headings, lists, task
 lists, tables, quotes, code blocks, links and images. GitHub also lets HTML into Markdown, and bots write

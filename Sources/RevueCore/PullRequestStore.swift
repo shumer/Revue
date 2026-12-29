@@ -14,8 +14,13 @@ public struct TimelineEntry: Identifiable, Equatable, Sendable {
     public let body: String
     public let date: Date
     public let htmlUrl: URL
+    /// What to change or delete on GitHub.
+    public var commentID: CommentID?
+
     /// Set for a review; its threads are shown under it.
-    public var reviewID: Int?
+    public var reviewID: Int? {
+        if case .review(let id) = commentID { id } else { nil }
+    }
 }
 
 /// One line of a pull request conversation: someone asked for a review, added a label, pushed over the branch.
@@ -257,7 +262,8 @@ public enum Timeline {
     /// (`withThreads`): then it is where that thread is shown.
     public static func merge(comments: [IssueComment], reviews: [Review], withThreads: Set<Int> = []) -> [TimelineEntry] {
         let fromComments = comments.map {
-            TimelineEntry(id: "comment-\($0.id)", kind: .comment, author: $0.user, body: $0.body ?? "", date: $0.createdAt, htmlUrl: $0.htmlUrl)
+            TimelineEntry(id: "comment-\($0.id)", kind: .comment, author: $0.user, body: $0.body ?? "", date: $0.createdAt, htmlUrl: $0.htmlUrl,
+                          commentID: .conversation($0.id))
         }
         let fromReviews = reviews.compactMap { review -> TimelineEntry? in
             // A pending review is a draft only its author sees.
@@ -275,7 +281,7 @@ public enum Timeline {
             default: return nil
             }
             return TimelineEntry(id: "review-\(review.id)", kind: kind, author: review.user, body: body, date: date, htmlUrl: review.htmlUrl,
-                                 reviewID: review.id)
+                                 commentID: .review(review.id))
         }
         return (fromComments + fromReviews).sorted { $0.date < $1.date }
     }
@@ -316,7 +322,8 @@ public final class PullRequestStore {
     /// What the conversation was last built from, kept to build it again when the threads are known.
     @ObservationIgnored private var conversation: (comments: [IssueComment], reviews: [Review], commits: [CommitSummary], events: [TimelineEvent])?
 
-    /// The login of the account that is looking, left out of the people a comment can mention.
+    /// The login of the account that is looking: left out of the people a comment can mention, and the one
+    /// whose own texts can be changed.
     private let viewer: String?
 
     public init(ref: PullRequestRef, viewer: String? = nil, client: GitHubClient) {
@@ -486,6 +493,35 @@ public final class PullRequestStore {
         guard !body.isEmpty else { return false }
         guard await sender.run({ try await self.client.comment(on: self.ref, body: body) }) != nil else { return false }
         await loadTimeline()
+        return true
+    }
+
+    /// Whether the account that is looking wrote it. Only an own text can be changed or deleted here, also where
+    /// GitHub would let a maintainer change the text of somebody else.
+    public func isOwn(_ author: Owner?) -> Bool {
+        guard let viewer, let author else { return false }
+        return author.login.lowercased() == viewer.lowercased()
+    }
+
+    /// Replaces the text of a comment or the summary of a review. Returns true when GitHub accepted it.
+    public func edit(_ id: CommentID, text: String) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        guard await sender.run({ try await self.client.editComment(id, in: self.ref, body: body) }) != nil else { return false }
+        await loadTimeline()
+        return true
+    }
+
+    public func delete(_ id: CommentID) async {
+        guard await sender.run({ try await self.client.deleteComment(id, in: self.ref) }) != nil else { return }
+        await loadTimeline()
+    }
+
+    public func editDescription(_ text: String) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        guard let updated = await sender.run({ try await self.client.setDescription(body, of: self.ref) }) else { return false }
+        pullRequest = .loaded(updated)
         return true
     }
 

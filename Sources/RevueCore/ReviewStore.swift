@@ -180,6 +180,19 @@ public final class ReviewStore {
         return sent
     }
 
+    /// Replaces the text of a comment on a line. Returns true when GitHub accepted it.
+    public func edit(_ id: CommentID, text: String) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        let sent = await send { try await self.client.editComment(id, in: self.ref, body: body) }
+        if sent { await loadThreads() }
+        return sent
+    }
+
+    public func delete(_ id: CommentID) async {
+        if await send({ try await self.client.deleteComment(id, in: self.ref) }) { await loadThreads() }
+    }
+
     public func setResolved(_ resolved: Bool, thread: ReviewThread) async {
         let sent = await send { _ = try await self.client.setResolved(resolved, threadID: thread.id) }
         if sent { await loadThreads() }
