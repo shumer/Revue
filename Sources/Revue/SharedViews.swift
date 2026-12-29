@@ -108,11 +108,32 @@ struct FittingScroll<Content: View>: View {
 struct PagedList<Query: Equatable & Sendable, Item: Identifiable & Sendable, Row: View>: View {
     let store: PagedStore<Query, Item>
     let emptyText: LocalizedStringKey
+    /// Puts the rows of a page under headings. Without it they stand in the order GitHub gave.
+    var groups: (([Item]) -> [ItemGroup<Item>])?
     @ViewBuilder let row: (Item) -> Row
 
     var body: some View {
         List {
-            ForEach(store.items) { row($0) }
+            if let groups {
+                ForEach(groups(store.items), id: \.title) { group in
+                    Section {
+                        ForEach(group.items) { row($0) }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text(verbatim: group.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            // With more pages the rest of the group may be on another one, and the number would lie.
+                            if store.pageCount == 1 {
+                                Text(group.items.count, format: .number)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ForEach(store.items) { row($0) }
+            }
             if let error = store.state.error {
                 ErrorStateView(error: error) { await store.reload() }
             }

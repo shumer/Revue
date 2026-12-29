@@ -15,14 +15,19 @@ What Revue does today. Updated in the same commit as the feature it describes.
 ## Sidebar
 
 - **Work**: "Waiting for review" (open pull requests where your review is requested) and "My pull requests"
-  (open ones you opened), across all repositories, most recently updated first, paged. Both come from GitHub
+  (open ones you opened), across all repositories, paged. Both come from GitHub
   search, so a classic token that is not authorized for an organization silently misses that organization.
   "Waiting for review" shows how many are waiting, from the look the app takes at the queue every 5
   minutes ("30+" when the queue is longer than one page).
-  A row shows the author's avatar, the title, where it is and who opened it, its first three labels in
-  their colours, and when it last changed. A draft, merged or closed pull request also has its state as
-  a word and as a mark on the avatar; an open one, which is the usual case, has neither. A list that
-  fits one page shows no pager.
+  The rows stand under the name of their repository, repositories by name and the newest number first, so
+  nothing moves when labels change in bulk. The heading counts its pull requests while the list fits one
+  page. A longer list is still cut into pages by GitHub, most recently updated first, so a repository can
+  have rows on two pages. A list that fits one page shows no pager.
+  A row starts with the number and the title, and shows on the right a verdict of the review (not "Review
+  required", which is the usual case), comments and open threads, the first three labels in their colours
+  and when it last changed. In "My pull requests" it is one line that starts with the state as an icon,
+  green for open and grey for a draft. In "Waiting for review" it has the avatar and the name of the
+  author, and a draft says so.
 - **Starred**: repositories marked with the star. Kept in the app per account, not on GitHub, so starring
   here does not change your GitHub stars.
 - **Repositories**: an owner picker (you or one of your organizations) and the ten repositories of that

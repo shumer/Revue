@@ -73,86 +73,226 @@ struct StatusBadge: View {
 /// A paged list of pull requests. Used by the repository tab and by the sidebar queues.
 struct PullRequestListView: View {
     let store: PagedStore<PullRequestQuery, PullRequestSummary>
-    /// Queues span repositories, so their rows name the repository.
-    let showsRepository: Bool
 
     var body: some View {
-        PagedList(store: store, emptyText: "No pull requests here.") { item in
+        PagedList(store: store, emptyText: "No pull requests here.", groups: isQueue ? { $0.groupedByRepository } : nil) { item in
             NavigationLink(value: Route.pullRequest(item.ref)) {
-                HStack(spacing: 12) {
-                    // Who opened it, with the state of the pull request in the corner.
-                    AvatarView(url: item.author?.avatarUrl, size: 32)
-                        .overlay(alignment: .bottomTrailing) {
-                            // Open is what nearly every row is; a badge on all of them marks nothing.
-                            if item.status != .open {
-                            Image(systemName: item.status.systemImage)
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 16, height: 16)
-                                .background(item.status.color, in: Circle())
-                                .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
-                                .offset(x: 4, y: 4)
-                                .help(Text(item.status.title))
-                            }
-                        }
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(item.title)
-                                .fontWeight(.medium)
-                                .lineLimit(1)
-                            if let checks = item.signals?.checks {
-                                Image(systemName: checks.systemImage)
-                                    .font(.callout)
-                                    .foregroundStyle(checks.tint)
-                                    .help(Text("Checks: \(Text(checks.title))"))
-                            }
-                        }
-                        HStack(spacing: 6) {
-                            if item.status != .open {
-                                Text(item.status.title).foregroundStyle(item.status.color)
-                                Text(verbatim: "·")
-                            }
-                            Text(verbatim: showsRepository ? "\(item.ref.repository) #\(item.ref.number)" : "#\(item.ref.number)")
-                                .monospacedDigit()
-                            if let author = item.author?.login {
-                                Text(verbatim: "·")
-                                Text(author)
-                            }
-                            if let review = item.signals?.review {
-                                Text(verbatim: "·")
-                                Label(review.title, systemImage: review.systemImage)
-                                    .labelStyle(.titleAndIcon)
-                                    .foregroundStyle(review.tint)
-                            }
-                            if let signals = item.signals, signals.comments > 0 {
-                                Text(verbatim: "·")
-                                Label("\(signals.comments)", systemImage: "bubble.left")
-                                    .labelStyle(.titleAndIcon)
-                                    .monospacedDigit()
-                                    .help(signals.comments == 1 ? "1 comment" : "\(signals.comments) comments")
-                                // Threads on lines still waiting for an answer or a fix are what a reviewer comes back for.
-                                if signals.openThreads > 0 {
-                                    OpenThreadsLabel(count: signals.openThreads)
-                                        .help("Threads on lines of the diff that are not resolved")
-                                }
-                            }
-                        }
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    }
-                    Spacer(minLength: 12)
-                    ForEach(item.labels.prefix(3), id: \.name) { LabelChip(label: $0) }
-                    RelativeDateText(date: item.updatedAt)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 90, alignment: .trailing)
+                switch store.query {
+                case .repository: RepositoryPullRequestRow(item: item)
+                case .authored: OwnPullRequestRow(item: item)
+                case .reviewRequested: ReviewRequestRow(item: item)
                 }
-                .padding(.vertical, 6)
             }
         }
         // Checks, reviews and comment counts change while the list is open.
         .refreshed { await store.refresh() }
+    }
+
+    /// Queues span repositories, so their rows stand under the name of the repository.
+    private var isQueue: Bool {
+        if case .repository = store.query { false } else { true }
+    }
+}
+
+/// A row in the list of one repository: everything about the pull request, whoever opened it.
+private struct RepositoryPullRequestRow: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PullRequestAvatar(item: item)
+            VStack(alignment: .leading, spacing: 3) {
+                PullRequestTitle(item: item)
+                HStack(spacing: 6) {
+                    if item.status != .open {
+                        Text(item.status.title).foregroundStyle(item.status.color)
+                        Text(verbatim: "·")
+                    }
+                    Text(verbatim: "#\(item.ref.number)")
+                        .monospacedDigit()
+                    if let author = item.author?.login {
+                        Text(verbatim: "·")
+                        Text(author)
+                    }
+                    if let review = item.signals?.review {
+                        Text(verbatim: "·")
+                        ReviewStandingLabel(review: review)
+                    }
+                    if let signals = item.signals, signals.comments > 0 {
+                        Text(verbatim: "·")
+                        CommentCounts(signals: signals)
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            PullRequestLabelsAndDate(item: item)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// A row of "My pull requests". The heading names the repository and every row has the same author, so what
+/// is left is what tells one from another, on one line.
+private struct OwnPullRequestRow: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: item.status.systemImage)
+                .foregroundStyle(item.status.color)
+                .frame(width: 18)
+                .help(Text(item.status.title))
+                .accessibilityLabel(Text(item.status.title))
+            PullRequestNumber(number: item.ref.number)
+            PullRequestTitle(item: item)
+            Spacer(minLength: 12)
+            QueueSignals(signals: item.signals)
+            PullRequestLabelsAndDate(item: item)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// A row of "Waiting for review". Here the author is what the row is recognised by.
+private struct ReviewRequestRow: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PullRequestAvatar(item: item)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    PullRequestNumber(number: item.ref.number)
+                    PullRequestTitle(item: item)
+                }
+                HStack(spacing: 6) {
+                    if let author = item.author?.login { Text(author) }
+                    if item.status != .open {
+                        Text(verbatim: "·")
+                        Text(item.status.title).foregroundStyle(item.status.color)
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            QueueSignals(signals: item.signals)
+            PullRequestLabelsAndDate(item: item)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// Who opened it, with the state of the pull request in the corner.
+private struct PullRequestAvatar: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        AvatarView(url: item.author?.avatarUrl, size: 32)
+            .overlay(alignment: .bottomTrailing) {
+                // Open is what nearly every row is; a badge on all of them marks nothing.
+                if item.status != .open {
+                    Image(systemName: item.status.systemImage)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(item.status.color, in: Circle())
+                        .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                        .offset(x: 4, y: 4)
+                        .help(Text(item.status.title))
+                }
+            }
+    }
+}
+
+/// The number in a column of its own, so the titles start on one line.
+private struct PullRequestNumber: View {
+    let number: Int
+
+    var body: some View {
+        Text(verbatim: "#\(number)")
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .frame(minWidth: 40, alignment: .leading)
+    }
+}
+
+private struct PullRequestTitle: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(item.title)
+                .fontWeight(.medium)
+                .lineLimit(1)
+            if let checks = item.signals?.checks {
+                Image(systemName: checks.systemImage)
+                    .font(.callout)
+                    .foregroundStyle(checks.tint)
+                    .help(Text("Checks: \(Text(checks.title))"))
+            }
+        }
+    }
+}
+
+private struct ReviewStandingLabel: View {
+    let review: ReviewStanding
+
+    var body: some View {
+        Label(review.title, systemImage: review.systemImage)
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(review.tint)
+    }
+}
+
+private struct CommentCounts: View {
+    let signals: PullRequestSignals
+
+    var body: some View {
+        Label("\(signals.comments)", systemImage: "bubble.left")
+            .labelStyle(.titleAndIcon)
+            .monospacedDigit()
+            .help(signals.comments == 1 ? "1 comment" : "\(signals.comments) comments")
+        // Threads on lines still waiting for an answer or a fix are what a reviewer comes back for.
+        if signals.openThreads > 0 {
+            OpenThreadsLabel(count: signals.openThreads)
+                .help("Threads on lines of the diff that are not resolved")
+        }
+    }
+}
+
+/// The verdict and the comments of a row in a queue. "Review required" is what nearly every row there is, so
+/// it is left out.
+private struct QueueSignals: View {
+    let signals: PullRequestSignals?
+
+    var body: some View {
+        if let signals {
+            HStack(spacing: 10) {
+                if let review = signals.review, review != .reviewRequired { ReviewStandingLabel(review: review) }
+                if signals.comments > 0 { CommentCounts(signals: signals) }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize()
+        }
+    }
+}
+
+private struct PullRequestLabelsAndDate: View {
+    let item: PullRequestSummary
+
+    var body: some View {
+        ForEach(item.labels.prefix(3), id: \.name) { LabelChip(label: $0) }
+        RelativeDateText(date: item.updatedAt)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 90, alignment: .trailing)
     }
 }
 
@@ -189,7 +329,7 @@ struct RepositoryPullRequestsView: View {
                     .padding(.trailing, 12)
             }
             Divider()
-            PullRequestListView(store: store, showsRepository: false)
+            PullRequestListView(store: store)
         }
         .task(id: filter) { await store.load(.repository(repository.fullName, filter)) }
         .sheet(isPresented: $isCreating) {
@@ -214,7 +354,7 @@ struct PullRequestQueueView: View {
     }
 
     var body: some View {
-        PullRequestListView(store: store, showsRepository: true)
+        PullRequestListView(store: store)
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem { ReloadButton { await store.reload() } }
